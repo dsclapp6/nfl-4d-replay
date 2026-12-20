@@ -38,10 +38,14 @@ def explain(c, fps):
                 "plane": "The ball crosses the goal-line plane inbounds."}[how]]
     if e["step"]:
         lo, hi = s["foot"] or [e["step"][2]] * 2
-        reasons.append(f"Last step, {part(e['step'][1])}: its outer edge is {cm(lo, hi)} inside the sideline."
-                       if lo > 0 else f"Last step, {part(e['step'][1])}: between {-100 * lo:.0f} cm out and {100 * hi:.0f} cm in.")
+        which = f"Nearest step to the sideline, {part(e['step'][1])}"
+        reasons.append(f"{which}: its outer edge is {cm(lo, hi)} inside." if lo > 0 else
+                       f"{which}: {cm(-hi, -lo)} out of bounds." if hi < 0 else
+                       f"{which}: between {-100 * lo:.0f} cm out and {100 * hi:.0f} cm in.")
     else:
-        reasons.append("The last step before the dive cannot be made out, so nothing shows whether that foot was inbounds.")
+        reasons.append("No step before the dive can be made out, so nothing shows whether the feet were inbounds.")
+    if c["in_doubt"]:
+        reasons.append(f"In {c['in_doubt']} of {n} rebuilds a foot near the sideline could not be judged for a moment. Those cannot count for a touchdown.")
     if e["out"] and s["margin"]:
         lo, hi = (1000 * x / fps for x in s["margin"])
         first = f"The {part(e['out'][2])} is the first thing to land out of bounds"
@@ -50,8 +54,8 @@ def explain(c, fps):
     elif not e["out"]:
         reasons.append("Nothing of the carrier lands out of bounds while the cameras can see it.")
     return dict(title=TITLES[c["verdict"]], confidence=confidence, reasons=reasons,
-                limits="This checks the ball, the feet and the first out-of-bounds touch. It does not judge whether the ball was "
-                       "held firmly, or any foul.")
+                limits="This covers only the part of the run the cameras saw: the ball, every step in view and the first "
+                       "out-of-bounds touch. It does not judge whether the ball was held firmly, or any foul.")
 
 
 def describe(r, c, ball_seen, seens, fps):
@@ -62,7 +66,7 @@ def describe(r, c, ball_seen, seens, fps):
     events = []
     if e:
         if e["step"]:
-            events.append(dict(t=e["step"][0], label="Last step"))
+            events.append(dict(t=e["step"][0], label="Closest step"))
         events.append(dict(t=zero, label={"pylon": "Ball hits pylon", "plane": "Ball crosses"}[e["ball"][1]]))
         if e["out"]:
             events.append(dict(t=e["out"][0], label="Out"))

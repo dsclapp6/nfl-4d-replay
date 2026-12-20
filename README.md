@@ -6,7 +6,7 @@ Rebuilds a football play in 3D, over time, from the replay angles a TV broadcast
 
 You are looking at a **real dive at the pylon**, rebuilt from four broadcast angles and shown from a camera that never existed. Click it for the full 26-second video. Every position and pose is measured from the footage. The player models, stadium and colors are stand-ins. Amber stripes mark any body part that fewer than two cameras saw, so its position is partly a guess.
 
-The full method has rebuilt **one real play**, and there is no surveyed answer to compare it with. The footage isn't mine to share, so only the measured positions are included here. On this play the program says **undetermined**: the ball reached the pylon before the player touched out of bounds in all 64 rebuilds, but the last step landed too close to the sideline to be sure.
+The full method has rebuilt **one real play**, and there is no surveyed answer to compare it with. The footage isn't mine to share, so only the measured positions are included here. On this play the program says **undetermined**: the ball reached the pylon before the player touched out of bounds in all 64 rebuilds, but the step nearest the sideline landed too close to it to be sure.
 
 **[Try it in your browser](https://nfl4d.darioushclapp.com)** with the sample play or your own clip. Your video never leaves your device.
 
@@ -38,10 +38,10 @@ For everything else, install the libraries first: `python3 -m venv .venv && sour
 |---|---|
 | `python selfcheck.py` | Tests the code against made-up plays with known answers: geometry, cameras, clocks, bodies, the call, shot cutting, following the ball and a player, and the website's version. It does not run the neural networks |
 | `python -m replay4d.drawn` | Draws a play as three cameras would film it and measures it from the pictures |
-| `python -m replay4d.dives` | Rebuilds 12 pretend dives whose answer is known and makes the call |
+| `python -m replay4d.dives` | Rebuilds 17 pretend dives whose answer is known and makes the call |
 | `python -m replay4d.synthetic` | Simulates a pass near the sideline, with air drag, and makes the call |
 | `python -m replay4d.synthetic --sync-ms 5` | The same with cameras 5 ms out of step |
-| `python tools/plant_faults.py` | Breaks the code in 40 ways, one at a time, and counts how many the self-check notices |
+| `python tools/plant_faults.py` | Breaks the code in 46 ways, one at a time, and counts how many the self-check notices |
 | `python -m replay4d.get_models` | Downloads the two networks needed for your own clips (280 MB) |
 
 ### The website
@@ -75,10 +75,11 @@ Check the `.overlay.jpg` pictures it saves next to the clips. If the drawn lines
 | Simulated pass | 5 cm inside the line | 5.0 ± 1.4 cm, called in |
 | Simulated pass | 2 cm inside, and 2 cm out | 2.0 ± 1.4 cm each, too close to call |
 | Simulated pass, cameras 5 ms out of step | 5 cm inside | 5.0 ± 7.1 cm, too close to call |
-| 12 pretend dives, 4 cameras each, joints as noisy as a network's | 4 touchdowns, 8 not | **9 right, 0 wrong, 3 undetermined** |
+| 12 pretend dives, 4 cameras each, joints as noisy as a network's | 4 touchdowns, 8 not | **8 right, 0 wrong, 4 undetermined** |
+| 5 more with a step before the last one, 3 of them stepping out there | 2 touchdowns, 3 not | **4 right, 0 wrong, 1 undetermined** |
 | Drawn play: 3 cameras filmed it, 8 plays, from video to ball path | Ball at the goal line | Off by 1.2 cm downfield, 0.5 cm sideways and 0.6 cm in height typically; 2.5 cm at worst |
 
-In the three undetermined dives, a hand lands out of bounds a moment before the ball arrives. Between 39 and 59 of 64 rebuilds got that right, and a call needs 61. These dives test the clocks, the bodies and the call, but not the networks or the marking of the field.
+In three of the undetermined dives, a hand lands out of bounds a moment before the ball arrives. Between 39 and 59 of 64 rebuilds got that right, and a call needs 61. The other two are true touchdowns. In one the foot lands only 12 cm inside: 57 of 64 said touchdown. In the other the trailing toe drags close to the line: 41 of 64 said touchdown, and in 18 the program could not rule out a touch out of bounds. These dives test the clocks, the bodies and the call, but not the networks or the marking of the field.
 
 **The website.** The sample play is computer-made and filmed by two pretend cameras, so the truth is known.
 
@@ -98,15 +99,15 @@ In the three undetermined dives, a hand lands out of bounds a moment before the 
 | Do they agree on the ball carrier's joints? | Typically within 3 to 5 cm; 8 cm for the low camera at the far end |
 | How much of the ball carrier did two or more cameras see? | 49% of joint positions. The rest are striped in the viewer |
 | Did the ball reach the pylon before anything landed out? | Yes in 64 of 64 rebuilds, by 76 to 113 ms |
-| Was the last step inside the sideline? | In 58 of 64 rebuilds, from 9 cm out to 26 cm in |
+| Was the step nearest the sideline inside it? | In 58 of 64 rebuilds, from 9 cm out to 26 cm in |
 | A real play with a surveyed answer | **Not tested** |
 
 - The simulated pass shares only the camera geometry with the real dive. Its ±1.4 cm says nothing about the dive, whose own uncertainty is the spread in the second table.
 - The simulated ball loses 10 to 20% of its speed to the air, as real passes do. A fit that ignored this could turn a ball landing in into a confident "out", so the fit measures the drag too.
 - In the distant shots, ball and glove are one blob. Its middle trails the front of the ball by up to about 10 cm. The disturbed rebuilds include that doubt.
 - Agreement between cameras is not proof. A mistake shared by all of them would not show up.
-- I changed how the last step is measured, and the number of rebuilds, after seeing results. The share that must agree stayed at 95%. The [build log](BUILD_LOG.md) has the results before and after.
-- The call covers the ball, the feet and the first touch out of bounds. It does not judge whether the ball was held firmly, or any foul.
+- I changed how steps are measured and which ones count, and the number of rebuilds, after seeing results. The share that must agree stayed at 95%. The [build log](BUILD_LOG.md) has the results before and after.
+- **The call covers only the part of the run the cameras saw**: the ball, every step in view and the first touch out of bounds. If a foot near the sideline was hidden, or stopped too briefly to judge, that counts as doubt, never as "in". The call does not judge whether the ball was held firmly, or any foul.
 - The way the ball points is drawn, not measured. So are the pylon's fall, fingers and faces.
 - Only plays at a goal-line corner work, because finding the cameras relies on the pylon and the lines around it.
 - Marking the field and the ball is still done by hand. Some settings fit this play only, such as the colors used to find the ball and the area where the TV graphics sit.

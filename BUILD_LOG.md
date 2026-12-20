@@ -82,13 +82,25 @@ The first result was bad. Even with perfect marks, some cameras drifted by 3 to 
 
 ### The self-check that missed almost everything
 
-To test the tests, faults were planted in the code one at a time. The old self-check noticed 1 of 18, a later version 5 of 25, and the next 28 of 40. Each fault that slipped through then got a check of its own, and all 40 are now noticed. That says the checks cover these 40 mistakes, not every mistake. The self-check now also runs the drawn play, follows a pretend player and checks that the repeated rebuilds really are disturbed. Writing those checks turned up a crash: a rebuild where no camera saw the ball stopped the program instead of counting against the call.
+To test the tests, faults were planted in the code one at a time. The old self-check noticed 1 of 18, a later version 5 of 25, and the next 28 of 40. Each fault that slipped through then got a check of its own, and all 40 are now noticed. The six faults added with the step fix below are noticed too. That says the checks cover these 40 mistakes, not every mistake. The self-check now also runs the drawn play, follows a pretend player and checks that the repeated rebuilds really are disturbed. Writing those checks turned up a crash: a rebuild where no camera saw the ball stopped the program instead of counting against the call.
 
 ### A step that wasn't one
 
 On pretend dives with a known answer, even clear touchdowns came out "undetermined". The doubt wasn't too large. In some rebuilds, the trailing foot seemed to pause for a sixtieth of a second while already in the air, and the program took that for the last step.
 
 A sprinter's foot stays down for 80 thousandths of a second or more, so anything under 50 no longer counts. No limit was loosened, and the clear touchdowns are now called. Over 12 pretend dives the score is 9 right, none wrong and 3 undetermined. Those three are the hardest kind, where a hand lands out of bounds just before the ball arrives.
+
+### The step before the last one
+
+The program used to judge only the last step before the dive. A tester made up three dives where the runner stepped 12 to 20 cm out of bounds one step *earlier* and then came back in. A runner who does that is already down. The program called all three a touchdown, in 63 or 64 of 64 rebuilds.
+
+Now every step with the ball in hand is judged, and the one nearest the sideline decides. The same three dives come back as "no touchdown" in 64 of 64.
+
+Two kinds of doubt also count now. A foot that was out of sight near the sideline for long enough to take a step can no longer pass as "in". Neither can a touch out of bounds that was too short to be called a step. Either one blocks a touchdown.
+
+At first that caution went too far. A clear touchdown came back undetermined, because in a third of the rebuilds the trailing foot swept over the sideline in the air, slowed down sideways for an instant, and was taken for a touch. A foot that touches the ground stops moving up and down. This one never did. So a short stop now counts only if the foot also settles, and that dive is a touchdown again in 64 of 64. I set that rule after seeing this dive.
+
+The caution still has a price. Two made-up touchdowns are now undetermined. In one the trailing toe really does drag close to the line. In the other the foot lands only 12 cm inside, and 57 of 64 rebuilds said touchdown where 61 are needed. Over all 17 made-up dives the score is 12 right, none wrong and 5 undetermined. The real dive didn't change: 58 of 64. None of this helps with what no camera saw. A step out of bounds before the clip starts still goes unnoticed.
 
 ### Putting it on a website
 
@@ -108,14 +120,15 @@ Half of the question has an answer. The ball reached the pylon before anything t
 
 The other half doesn't. The last step moved around as the method improved:
 
-| Version | Last step inside the line | Answer |
+| Version | Nearest step inside the line | Answer |
 |---|---|---|
 | First full run | 4 of 20 rebuilds | Undetermined |
 | Planted foot measured as one still point | 17 of 20 | Undetermined |
 | Old cameras, glove and ball counted as doubt | 19 of 20 | Touchdown, by the narrowest margin |
 | Corrected cameras, 64 rebuilds instead of 20 | 58 of 64 | Undetermined |
+| Every step judged, not only the last | 58 of 64 | Undetermined |
 
-That third row is why there are now 64 rebuilds. With 20, one lucky draw decides the answer. The foot is most likely about 11 cm inside, but the rebuilds run from 9 cm out to 26 cm in. One sharp camera looking straight along the sideline would probably settle it.
+The third row is why there are now 64 rebuilds. With 20, one lucky draw decides the answer. The foot is most likely about 11 cm inside, but the rebuilds run from 9 cm out to 26 cm in. One sharp camera looking straight along the sideline would probably settle it.
 
 ## What it taught
 
