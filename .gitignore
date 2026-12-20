@@ -11,10 +11,13 @@ footage/
 *.clicks.json
 *.calib.json
 *.sync.json
+*.part
 !demo/demo.mp4
-!demo/still.png
+!demo/still.jpg
+!docs/*.png
 
 .venv/
 __pycache__/
 *.pyc
 .DS_Store
+models/

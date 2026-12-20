@@ -1,0 +1,175 @@
+"""What happened first, and how sure can we be?
+
+    python -m replay4d.call footage/my-play/play.json
+
+The score counts if the ball crosses the goal-line plane inbounds, or touches the pylon, before the carrier
+touches anything out of bounds. So three moments matter:
+  ball    the ball first reaches the goal-line plane or the pylon
+  foot    where the last push-off foot was: inside the sideline or on it
+  out     the carrier first touches the ground out of bounds
+Nothing is solved once and trusted. The whole reconstruction is repeated without each camera in turn and with
+every camera, click and clock disturbed by as much as they are known to be off. The call is only made if
+nearly every run agrees; otherwise it stays "undetermined".
+
+Needs what body.py needs, plus bodies.npz. Saves <play folder>/call.json.
+"""
+import json
+import sys
+from pathlib import Path
+import numpy as np
+from replay4d import body, corner, sync
+from replay4d.people import J, JOINTS
+
+BALL = np.array([0.085, 0.14])      # m: half width and half length of a ball
+NOISE_RUNS = 16
+CAMERA_OFF = 0.03      # m: a camera's whole picture can be this far off near the pylon (marks vs. other cameras)
+POINT_OFF = 0.02       # m: jitter of one point in one frame
+CLOCK_OFF = 0.15       # live frames
+AGREE = 0.95           # share of runs that must agree before a call is made
+# Height of a solved joint when that body part touches the ground: the joint is inside the body. A hand is
+# given as a range, from lying flat to standing on its fingertips.
+TOUCH = {"wrist": (0.05, 0.19), "elbow": (0.07, 0.07), "knee": (0.08, 0.08), "toe": (0.05, 0.05), "heel": (0.06, 0.06),
+         "hip": (0.13, 0.13), "shoulder": (0.13, 0.13), "head_top": (0.10, 0.10)}
+
+
+def first(t, below):
+    """First moment a sampled value reaches zero from above, interpolated; None if it never does."""
+    i = np.flatnonzero((below[1:] <= 0) & (below[:-1] > 0))
+    return None if not len(i) else float(t[i[0]] + (t[i[0] + 1] - t[i[0]]) * below[i[0]] / (below[i[0]] - below[i[0] + 1]))
+
+
+def reaches(t, B, known):
+    """{"pylon": moment, "plane": moment} the ball first touches each, for the time the ball is in view."""
+    fine = np.arange(t[known][0], t[known][-1], 0.02)
+    at = np.stack([np.interp(fine, t, B[:, k]) for k in range(3)], 1)
+    box = at - np.clip(at, [-corner.PYLON, -corner.PYLON, 0], [0, 0, corner.PYLON_H])
+    found = dict(pylon=first(fine, np.linalg.norm(box, axis=1) - BALL.mean()),
+                 plane=first(fine, np.where(at[:, 1] > -corner.PYLON, at[:, 0] - BALL[0], 1.0)))
+    return {k: v for k, v in found.items() if v is not None}
+
+
+def ball_scores(t, B, known):
+    """(moment, how, ball center): pylon touch or goal-line plane between the pylons, whichever is first."""
+    found = reaches(t, B, known)
+    if not found:
+        return None
+    how = min(found, key=found.get)
+    return found[how], how, [float(np.interp(found[how], t, B[:, k])) for k in range(3)]
+
+
+def leaves_bounds(t, X, after):
+    """First out-of-bounds ground touch after `after`: (earliest, latest, body part). The range is the hand's."""
+    out = []
+    for j, name in enumerate(JOINTS):
+        part = name[:-2] if name[-2:] in ("_l", "_r") else name
+        if part not in TOUCH:
+            continue
+        use = t >= after
+        low, high = TOUCH[part]
+        outside = np.where(X[use, j, 1] < 0, 0.0, 10.0)
+        times = [first(t[use], X[use, j, 2] - h + outside) for h in (high, low)]
+        if times[0] is not None:
+            out.append((times[0], times[1] if times[1] is not None else times[0] + 3, name))
+    return min(out) if out else None
+
+
+def last_step(t, X, before):
+    """The last foot on the ground before the dive: (moment it leaves, body part, y of its outer toe edge)."""
+    best = None
+    for side in "lr":
+        toe = X[:, J[f"toe_{side}"]]
+        speed = np.linalg.norm(np.gradient(toe, t, axis=0), axis=1)
+        down = np.flatnonzero((toe[:, 2] < 0.10) & (speed < 0.09) & (t < before))
+        if len(down) and (best is None or t[down[-1]] > best[0]):
+            stance = down[t[down] > t[down[-1]] - 3]
+            both = X[stance][:, [J[f"toe_{side}"], J[f"small_toe_{side}"]], 1]
+            best = float(t[down[-1]]), f"toe_{side}", float(np.median(both.min(1)) - 0.02)       # 2 cm of shoe beyond the joint
+    return best
+
+
+def events(t, B, known, X):
+    hit = ball_scores(t, B, known)
+    if hit is None:
+        return None
+    step = last_step(t, X, hit[0])
+    return dict(ball=hit, step=step, out=leaves_bounds(t, X, (step[0] if step else t[0]) + 1.5))
+
+
+def disturbed(r, seed=None, without=None):
+    """The same play rebuilt without one camera, or with every input off by about as much as it could be."""
+    shots = [s for s in r["shots"] if s.name != without]
+    timing, rng = dict(r["timing"]), np.random.default_rng(seed)
+    views = [body.Views(shots, {k: v for k, v in view.seen.items() if k != without}) for view in (r["ball"], r["views"][0])]
+    if seed is not None:
+        for s in shots:
+            if s is not shots[0]:
+                timing[s.name] = sync.Clock(timing[s.name].frames, timing[s.name].at + rng.normal(0, CLOCK_OFF))
+            off = rng.normal(0, CAMERA_OFF, 2)
+            for v in views:
+                f, uv, w = v.seen[s.name]
+                P, _ = s.camera(f)
+                px = sync.focal(P, s.size) / np.linalg.norm(P[:, 2, :3] @ [0, 0, 0.5] + P[:, 2, 3:].T, axis=0)     # px per m near the pylon
+                v.seen[s.name] = f, uv + (off + rng.normal(0, POINT_OFF, uv.shape)) * px[:, None, None], w
+    Xb = body.solve(views[0], timing, r["t"], 1, False, X=r["Xb"], rounds=4)
+    X = body.solve(views[1], timing, r["t"], len(JOINTS), True, X=r["Xs"][0], rounds=5)
+    return events(r["t"], Xb[:, 0], body.count_seen(views[0], timing, r["t"], Xb)[:, 0] > 0, X)
+
+
+def decide(runs):
+    """Verdict from all the disturbed rebuilds."""
+    ok = [e for e in runs if e and e["step"]]
+    inside = np.mean([e["step"][2] > 0 for e in ok]) if ok else 0.0
+    first_ball = np.mean([e["out"] is None or e["ball"][0] < e["out"][0] for e in ok]) if ok else 0.0
+    first_out = np.mean([e["out"] is not None and e["ball"][0] > e["out"][1] for e in ok]) if ok else 0.0
+    good = np.mean([e["step"][2] > 0 and (e["out"] is None or e["ball"][0] < e["out"][0]) for e in ok]) if ok else 0.0
+    bad = np.mean([e["step"][2] <= 0 or (e["out"] is not None and e["ball"][0] > e["out"][1]) for e in ok]) if ok else 0.0
+    verdict = "touchdown" if good >= AGREE else "no touchdown" if bad >= AGREE else "undetermined"
+    return dict(verdict=verdict, runs=len(ok), share=float(max(good, bad)), foot_inside=float(inside),
+                ball_before_out=float(first_ball), out_before_ball=float(first_out))
+
+
+def span(values):
+    return [float(min(values)), float(max(values))] if values else None
+
+
+def judge(r):
+    main = events(r["t"], r["Xb"][:, 0], body.count_seen(r["ball"], r["timing"], r["t"], r["Xb"])[:, 0] > 0, r["Xs"][0])
+    if main is None:
+        return dict(verdict="undetermined", runs=0, reason="the ball never reaches the goal line in view")
+    runs = [(f"without {s.name}", disturbed(r, without=s.name)) for s in r["shots"]]
+    runs += [(f"disturbed {i + 1}", disturbed(r, seed=i)) for i in range(NOISE_RUNS)]
+    for name, e in runs:
+        print(f"  {name:<18}" + ("ball never crosses" if not e else f"ball {e['ball'][0]:.1f} ({e['ball'][1]})"
+              + (f", last foot {100 * e['step'][2]:+.0f} cm" if e["step"] else ", no last step found")
+              + (f", out {e['out'][0]:.1f}-{e['out'][1]:.1f} ({e['out'][2]})" if e["out"] else ", never out")), flush=True)
+    good = [e for _, e in runs if e and e["step"]]
+    out = decide([e for _, e in runs]) | dict(main=main, spread=dict(
+        ball=span([e["ball"][0] for e in good]), foot=span([e["step"][2] for e in good]),
+        out=span([x for e in good if e["out"] for x in e["out"][:2]]),
+        margin=span([e["out"][0] - e["ball"][0] for e in good if e["out"]])))
+    return out
+
+
+def load_solution(path):
+    """What body.build() returned, read back from bodies.npz."""
+    folder = Path(path).parent
+    shots, d = sync.load(path), np.load(folder / "bodies.npz")
+    timing = sync.load_clocks(folder / "sync.json")
+    views, Xs = [], []
+    while f"p{len(Xs)}" in d:
+        i = len(Xs)
+        views.append(body.Views(shots, {s.name: tuple(d[f"obs{i}_{s.name}_{q}"] for q in ("f", "uv", "w"))
+                                        for s in shots if f"obs{i}_{s.name}_f" in d}))
+        Xs.append(d[f"p{i}"])
+    ball = body.Views(shots, {s.name: (s.frames, s.uv[:, None], np.ones((len(s.frames), 1))) for s in shots})
+    return dict(shots=shots, timing=timing, t=d["t"], ball=ball, Xb=d["ball"][:, None], views=views, Xs=Xs)
+
+
+def main(path):
+    out = judge(load_solution(path))
+    json.dump(out, open(Path(path).parent / "call.json", "w"), indent=1)
+    print(json.dumps({k: v for k, v in out.items()}, indent=1))
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:] or sys.exit(__doc__))

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4D Replay</title>
+<meta name="description" content="A football play rebuilt in 3D from its broadcast replays. Orbit it, scrub through it, and check the call.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="3D replay. Drag to orbit, scroll or pinch to zoom, right-drag to move."></canvas>
+
+<p id="status" role="status">Loading the play…</p>
+
+<section id="call" aria-labelledby="verdict" hidden>
+  <h1 id="verdict"></h1>
+  <p id="confidence"></p>
+  <details>
+    <summary>Why</summary>
+    <ol id="reasons"></ol>
+    <p id="limits"></p>
+  </details>
+</section>
+
+<details id="layers">
+  <summary>Show</summary>
+  <div id="people"></div>
+  <label><input type="checkbox" id="goal-plane" checked> Goal-line plane</label>
+  <label><input type="checkbox" id="side-plane"> Sideline plane</label>
+  <label><input type="checkbox" id="trail" checked> Ball path</label>
+  <label><input type="checkbox" id="cameras"> Where the cameras were</label>
+  <label><input type="checkbox" id="skeleton"> Measured joints</label>
+  <p class="key"><i class="stripes"></i> Striped parts are estimated: fewer than two cameras saw them.</p>
+</details>
+
+<footer>
+  <div id="views" role="group" aria-label="Camera"></div>
+  <div id="bar">
+    <button id="play" aria-label="Play">▶</button>
+    <div id="track">
+      <div id="marks"></div>
+      <input id="time" type="range" min="0" max="1" step="0.001" value="0" aria-label="Time">
+    </div>
+    <output id="clock" for="time"></output>
+    <select id="speed" aria-label="Speed">
+      <option value="1">1×</option><option value="0.25" selected>¼×</option><option value="0.1">⅒×</option>
+    </select>
+  </div>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

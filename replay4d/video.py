@@ -19,3 +19,7 @@ def read_frame(path, i):
     if not ok:
         raise SystemExit(f"cannot read frame {i} of {path}")
     return img
+
+
+def fps(path):
+    return cv2.VideoCapture(str(path)).get(cv2.CAP_PROP_FPS) or 30.0

@@ -1,27 +1,28 @@
-"""Track the ball-carrying hand through a shot.
+"""Follow the ball through every shot of a play.
 
-    python -m replay4d.ball shot_a.f12.calib.json 350 147 [shot_b.f30.calib.json 412 163 ...]
+    python -m replay4d.ball footage/my-play/play.json
 
-Args per shot: calib file, then the ball's pixel position in the calibrated frame (seed). From the
-seed it walks forward and backward. Far shots: the red/brown blob nearest the predicted position
-(last position + velocity) is the hand and ball, its centroid the measurement. Close-ups (big seed
-blob): follow the ball's own texture instead, because the glove's offset from the ball centre
-matters up close. Either way it stops when the match is lost, rather than guess.
+play.json lists the shots (the live one first) and a few frames where the ball's center was marked:
+    {"title": "...", "shots": {"shot_000": {"ball": [[frame, u, v], ...], "ball_half": [w, h]}, ...}}
+Between two marks the ball is followed from both, and the two tracks are blended, so each mark corrects
+the drift of the other. Outside the marks it is followed until the match is lost, rather than guessed.
+With ball_half (half its size in px) the ball's own texture is followed. Without it the ball is too small
+for that, and the red/brown blob nearest the predicted position is taken: the glove and ball together.
 
-shortcut: the colour test assumes a red glove or a clearly brown ball; other plays need their own range.
-shortcut: far shots measure the glove + ball blob, about 10 cm off the ball's front.
+shortcut: the color test assumes a red glove or a clearly brown ball; other plays need their own range.
+shortcut: the blob's middle is a few cm from the ball's; the close-ups outvote it.
 
-Saves <calib>.ball.npz: frames, uv (n,2).
+Saves <shot>.ball.npz: frames, uv (n,2).
 """
 import json
 import sys
+from pathlib import Path
 import cv2
 import numpy as np
 from replay4d import video
 
 SEARCH = 0.08        # search radius, fraction of image width
 MIN_AREA = 6         # px
-CLOSE_UP = 300       # px: a seed blob bigger than this means the ball itself is big enough to follow
 
 
 def red_mask(img):
@@ -51,7 +52,7 @@ def follow(F, frames, seed):
     return out
 
 
-def follow_template(F, frames, seed, half=(18, 11), search=25, min_score=0.8):
+def follow_template(F, frames, seed, half, search=25, min_score=0.8):
     """For close-up shots where the ball is big: follow the ball's own texture (normalized
     cross-correlation), template refreshed slowly as the ball turns. Stops when the match fades."""
     pos, vel, out = np.array(seed, float), np.zeros(2), {}
@@ -81,24 +82,34 @@ def follow_template(F, frames, seed, half=(18, 11), search=25, min_score=0.8):
     return out
 
 
-def main(args):
-    if not args or len(args) % 3:
-        raise SystemExit(__doc__)
-    for path, u, v in zip(args[::3], args[1::3], args[2::3]):
-        cal = json.load(open(path))
-        tracked = list(np.load(path.replace(".calib.json", ".track.npz"))["frames"])
-        F, key, seed = video.read_all(cal["video"]), cal["frame"], (float(u), float(v))
-        _, lab, stats, _ = cv2.connectedComponentsWithStats(red_mask(F[key]))
-        blob = lab[int(seed[1]), int(seed[0])]       # 0 = background
-        fol = follow_template if blob and stats[blob, cv2.CC_STAT_AREA] > CLOSE_UP else follow
-        out = fol(F, [f for f in tracked if f >= key], seed)
-        out.update(fol(F, [f for f in tracked if f <= key][::-1], seed))
+def track(F, marks, half):
+    """marks: {frame: (u, v)}. Returns {frame: uv} and the largest gap (px) between a track and the next mark."""
+    fol = (lambda frames, seed: follow_template(F, frames, seed, half)) if half else (lambda frames, seed: follow(F, frames, seed))
+    keys, drift = sorted(marks), 0.0
+    out = fol(range(keys[0], -1, -1), marks[keys[0]]) | fol(range(keys[-1], len(F)), marks[keys[-1]])
+    for a, b in zip(keys[:-1], keys[1:]):
+        ahead, back = fol(range(a, b + 1), marks[a]), fol(range(b, a - 1, -1), marks[b])
+        drift = max([drift] + [np.linalg.norm(t[k] - marks[k]) for t, k in ((ahead, b), (back, a)) if k in t])
+        for f in range(a, b + 1):
+            if f in ahead and f in back:
+                out[f] = (ahead[f] * (b - f) + back[f] * (f - a)) / (b - a)
+            elif f in ahead or f in back:
+                out[f] = ahead[f] if f in ahead else back[f]
+    return out, drift
+
+
+def main(path):
+    for name, shot in json.load(open(path))["shots"].items():
+        base = Path(path).parent / name
+        F = video.read_all(f"{base}.mp4")
+        out, drift = track(F, {f: np.array([u, v], float) for f, u, v in shot["ball"]}, shot.get("ball_half"))
         if not out:
-            raise SystemExit(f"{path}: nothing ball-coloured near {seed} in frame {key}")
+            raise SystemExit(f"{name}: nothing ball-colored near the marks")
         frames = np.array(sorted(out))
-        np.savez(path.replace(".calib.json", ".ball.npz"), frames=frames, uv=np.array([out[f] for f in frames]))
-        print(f"{cal['video']}: ball tracked frames {frames[0]}-{frames[-1]} ({len(frames)} frames)")
+        np.savez(f"{base}.ball.npz", frames=frames, uv=np.array([out[f] for f in frames]))
+        print(f"{name}: ball followed in {len(frames)} frames, {frames[0]}-{frames[-1]}"
+              + (f"; tracks miss the next mark by up to {drift:.1f} px" if len(shot["ball"]) > 1 else ""))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    main(*sys.argv[1:] or sys.exit(__doc__))

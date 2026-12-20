@@ -1,6 +1,6 @@
 """Camera geometry for the replay: field landmarks, projection, calibration, triangulation.
 
-World frame (metres): x along the field (goal line at 0, other goal line at 91.44),
+World frame (meters): x along the field (goal line at 0, other goal line at 91.44),
 y across it (near sideline's inner edge at 0, far at 48.768), z up. Ground is z = 0.
 """
 import numpy as np
@@ -19,7 +19,7 @@ def field_landmarks():
 
 
 def K_of(f, size):
-    """Pinhole intrinsics: focal length f (px), principal point at the image centre."""
+    """Pinhole intrinsics: focal length f (px), principal point at the image center."""
     return np.array([[f, 0, size[0] / 2], [0, f, size[1] / 2], [0, 0, 1.0]])
 
 
@@ -60,11 +60,11 @@ def rot_vector(R):
 def lm(x, fun, iters=100):
     """Levenberg-Marquardt least squares with a numeric Jacobian. Returns x and its residuals.
 
-    Every solver here uses the parameter order [focal, rotation vector (3), translation (3), mark gap],
+    Every solver here uses the parameter order [focal, rotation vector (3), translation (3), yard-mark offset (2)],
     or the first few of those, which is what the finite-difference steps are sized for.
     """
     r, lam, n = fun(x), 1e-3, len(x)
-    steps = np.r_[1e-3 * x[0], [1e-6] * 3, [1e-5] * 3, 1e-5][:n]
+    steps = np.r_[1e-3 * x[0], [1e-6] * 3, [1e-5] * 5][:n]
     for _ in range(iters):
         J = np.stack([(fun(x + e * h) - r) / h for e, h in zip(np.eye(n), steps)], 1)
         A, g = J.T @ J, J.T @ r
@@ -99,7 +99,7 @@ def homography(xy, uv):
 
 
 def pose_from_homography(H, f, seen):
-    """Camera rotation + translation from a ground-plane homography (pixels from the image centre).
+    """Camera rotation + translation from a ground-plane homography (pixels from the image center).
     H has no sign of its own; `seen`, a ground point the camera sees, must come out in front of it."""
     M = H / [[f], [f], [1]]
     M *= np.sign(M[2] @ [*seen, 1]) * 2 / (np.linalg.norm(M[:, 0]) + np.linalg.norm(M[:, 1]))
@@ -112,7 +112,7 @@ def calibrate(world, pix, size=(1920, 1080), max_rms=5):
 
     The field is a plane, so one view fixes the focal length as long as the camera isn't looking
     straight down at it. Start from the ground homography, then minimise reprojection error.
-    shortcut: principal point fixed at the image centre and no lens distortion; wide lenses need
+    shortcut: principal point fixed at the image center and no lens distortion; wide lenses need
     at least one radial term (k1).
     """
     c = np.array(size) / 2

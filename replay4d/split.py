@@ -5,7 +5,7 @@
 Writes footage/<name>/shot_NNN.mp4, shots.csv (frame ranges + times) and contact.jpg
 (first / middle / last frame of every shot) to eyeball which shots are the same play.
 
-A hard cut is a big jump in colour histogram between neighbouring frames. Wipes and dissolves
+A hard cut is a big jump in color histogram between neighbouring frames. Wipes and dissolves
 change slowly, so we also compare each frame with the one GAP frames back; frames inside such a
 transition are blends of two cameras, useless for measurement, and are dropped.
 """

@@ -47,7 +47,7 @@ def fit_arc(t, X):
 
 
 def touchdown(p0, v0):
-    """Time and ground spot where the ball centre comes down to BALL_R (the later root)."""
+    """Time and ground spot where the ball center comes down to BALL_R (the later root)."""
     a, b, c = -G / 2, v0[2], p0[2] - BALL_R
     tc = (-b - np.sqrt(b * b - 4 * a * c)) / (2 * a)
     return tc, p0[:2] + v0[:2] * tc

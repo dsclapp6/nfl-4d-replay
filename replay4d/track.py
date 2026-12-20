@@ -1,81 +1,180 @@
-"""Follow a calibrated camera through the frames of its shot, by keeping the field's paint on the paint.
+"""Follow calibrated cameras through every frame of their shots.
 
     python -m replay4d.track footage/my-play/*.calib.json
 
-Broadcast cameras pan, tilt and zoom about a fixed point. So per frame only 4 numbers change: zoom f
-and the rotation. Starting from the neighbouring frame, a solver nudges those 4 until the projected
-paint edges (sideline, goal line, yard marks) sit on the image's real edges, coarse then fine.
-Feature matching (ORB) was tried first and failed: it locks onto the players, not the grass.
-shortcut: camera centre held at the key frame's. A cable cam moves, so its later frames carry the
-error as a small rotation; fine for timing, refit position per frame for precise 3D.
+Broadcast cameras pan, tilt and zoom, and some also move. Two things in the picture say how:
+  texture  thousands of points on a grid are followed from each frame to the next. The ground and
+           everything still moves as one sheet, so most of them agree on one image warp; players don't.
+           Very exact from one frame to the next, but small errors add up.
+  paint    the projected field lines must sit on the image's real edges. Rougher, but never drifts.
+One solver then fits zoom, direction and position of all frames of a shot at once to the texture, the
+paint and the clicks of every calibrated frame (a shot can have several).
+Following the paint alone was tried first: it lost the close-up whenever few lines were in view.
 
-Saves <calib>.track.npz: frames, P (n,3,4), paint_px = median distance (px) of projected paint to
-the nearest real edge, per frame. That number is the drift check: ~1 px good, staying over 2.5 px lost.
+Saves <shot>.track.npz: frames, P (n,3,4), mirror and offset (see calib.py), paint_px = median distance (px)
+of projected paint to the nearest real edge (nan where no paint is in view). ~1 px is good.
 """
 import json
 import sys
+import cv2
 import numpy as np
+import scipy.sparse as sp
+from scipy.sparse.linalg import spsolve
 from replay4d import calib, geom, video
 
-LOST_PX = 2.5        # px: a frame whose median paint distance is above this is a bad frame
-LOST_RUN = 5         # this many bad frames in a row = tracking lost (one blurred frame is not)
-MIN_PAINT = 150      # projected paint points inside the image needed to trust a frame
+GRID = 12            # px between followed points
+MIN_AGREE = 100      # points that must agree on the warp between two frames; fewer = the shot ends there
+WARP_PX = 0.1        # px: how exact the frame-to-frame warp is
+MIN_PAINT = 60       # projected paint points in view needed to use a frame's paint
+MAX_BLIND = 40       # frames without paint before the texture alone is no longer trusted
+STEP = np.r_[0.02, np.full(3, 0.05), np.full(3, 0.02)]     # loose limits per frame: log zoom, rad, m
+FIXED = np.r_[np.ones(4), np.full(3, 0.005)]               # times this for cameras on a fixed mount
+NUDGE = np.r_[1e-5, np.full(3, 1e-7), np.full(3, 1e-4)]    # finite-difference steps
 
 
-def camera(x, C, size):
-    """x = [focal, rotation vector]; camera centre C fixed."""
+def camera(x, size):
+    """x = [log focal, rotation vector, camera position]."""
     R = geom.rotation(x[1:4])
-    return geom.P_of(geom.K_of(x[0], size), R, -R @ C)
+    return geom.P_of(geom.K_of(np.exp(x[0]), size), R, -R @ x[4:7])
 
 
-def fit_frame(img, x, C, X, size):
-    """Nudge x until the paint points X sit on img's edges. Returns x and the median miss (px)."""
-    D = calib.edge_distance(img)
-    seen = geom.visible(camera(x, C, size), X, size)
-    if seen.sum() < MIN_PAINT:
-        return x, np.nan
-    for trunc in (12.0, 6.0, calib.TRUNC):     # coarse to fine: wide capture first, then precise
-        x, _ = geom.lm(x, lambda x: calib.sample(D, geom.project(camera(x, C, size), X[seen])[0], trunc), iters=30)
-    P = camera(x, C, size)
-    seen = geom.visible(P, X, size)
-    if seen.sum() < MIN_PAINT:
-        return x, np.nan
-    return x, float(np.median(calib.sample(D, geom.project(P, X[seen])[0])))
+def move(H, uv):
+    q = np.c_[uv, np.ones(len(uv))] @ H.T
+    return q[:, :2] / q[:, 2:]
 
 
-def track(cal):
-    frames = video.read_all(cal["video"])
-    size, key = tuple(cal["size"]), cal["frame"]
-    K, R, t = calib.pose_of(cal)
-    C = -R.T @ t
-    X = calib.paint_points(cal["gap"], cal["mirror"])
-    x_key = np.r_[K[0, 0], geom.rot_vector(R)]
-    found = {key: (x_key, fit_frame(frames[key], x_key, C, X, size)[1])}
-    for step in (1, -1):
-        prev = cur = x_key
-        bad = []                       # current run of bad frames: kept only if tracking recovers
-        i = key + step
-        while 0 <= i < len(frames) and len(bad) < LOST_RUN:
-            x, px = fit_frame(frames[i], 2 * cur - prev, C, X, size)   # predict a steady pan/zoom
-            if np.isnan(px):
+def follow_texture(frames):
+    """H[i] warps frame i-1 onto frame i (None where too few points agree)."""
+    h, w = frames[0].shape[:2]
+    pts = np.stack(np.meshgrid(np.arange(8, w, GRID), np.arange(8, h, GRID)), -1).reshape(-1, 1, 2).astype(np.float32)
+    for x0, y0, x1, y1 in calib.MASKS:
+        u, v = pts[:, 0, 0] / w, pts[:, 0, 1] / h
+        pts = pts[(u < x0) | (u > x1) | (v < y0) | (v > y1)]
+    flow = lambda a, b, p: cv2.calcOpticalFlowPyrLK(a, b, p, None, winSize=(21, 21), maxLevel=4)[:2]
+    gray = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in frames]
+    out = [None]
+    for a, b in zip(gray[:-1], gray[1:]):
+        q, ok1 = flow(a, b, pts)
+        back, ok2 = flow(b, a, q)
+        ok = (ok1 & ok2).ravel().astype(bool) & (np.linalg.norm(back - pts, axis=2).ravel() < 0.4)
+        H, agree = cv2.findHomography(pts[ok], q[ok], cv2.RANSAC, 0.7, maxIters=3000) if ok.sum() > MIN_AGREE else (None, None)
+        out.append(H if H is not None and agree.sum() > MIN_AGREE else None)
+    return out
+
+
+def first_guess(warp, keys, X, size):
+    """Carry the nearest calibrated camera through the texture warps: {frame: x}."""
+    ground = np.delete(np.eye(4), 2, 1)                  # (x, y, 1) -> (x, y, 0, 1)
+    probe = np.stack(np.meshgrid([0.1, 0.5, 0.9], [0.1, 0.5, 0.9]), -1).reshape(-1, 2) * size
+    runs = []
+    for key, x_key in keys.items():
+        found = {key: (0, x_key)}
+        for step in (1, -1):
+            x, i, blind = x_key, key, 0
+            while 0 <= (j := i + step) < len(warp) and blind < MAX_BLIND:
+                H = warp[max(i, j)]
+                if H is None:
+                    break
+                H = H if step > 0 else np.linalg.inv(H)
+                want, G = move(H, probe), np.linalg.inv(camera(x, size) @ ground)
+                x, _ = geom.lm(x, lambda y: np.r_[(move(camera(y, size) @ ground @ G, probe) - want).ravel() / WARP_PX,
+                                                  (y - x)[[0, 4, 5, 6]] / STEP[[0, 4, 5, 6]]], iters=8)
+                i = j
+                blind = 0 if geom.visible(camera(x, size), X, size).sum() >= MIN_PAINT else blind + 1
+                found[i] = (abs(i - key), x)
+        runs.append(found)
+    return {i: min((r[i] for r in runs if i in r), key=lambda e: e[0])[1] for i in sorted(set().union(*runs))}
+
+
+def solve_shot(start, warp, edges, clicks, X, size):
+    """Fit all frames at once. start {frame: x}; edges[i] distance to image edges; clicks {frame: f(x) -> px}."""
+    idx = list(start)
+    x = np.array([start[i] for i in idx])
+    ground = np.delete(np.eye(4), 2, 1)
+    probe = np.stack(np.meshgrid([0.1, 0.5, 0.9], [0.1, 0.5, 0.9]), -1).reshape(-1, 2) * size
+    paint = {}
+    step = STEP * (FIXED if np.median(np.linalg.norm(x[:, 4:7], axis=1)) > calib.MOUNTED else 1)
+
+    def alone(k, y):                                     # what one frame says about its own camera
+        uv = geom.project(camera(y, size), X[paint[k]])[0] if len(paint[k]) else np.zeros((0, 2))
+        r = calib.sample(edges[idx[k]], uv, trunc) / np.sqrt(max(len(uv), 1) / 40)      # ~40 independent edges
+        return np.r_[r, clicks[idx[k]](y)] if idx[k] in clicks else r
+
+    def between(k, y, z):                                # what the texture says about neighbours
+        H = move(camera(z, size) @ ground @ np.linalg.inv(camera(y, size) @ ground), probe)
+        return np.r_[((H - move(warp[idx[k + 1]], probe)) / WARP_PX).ravel(), (z - y) / step]
+
+    def terms(x):
+        return [alone(k, x[k]) for k in range(len(x))] + [between(k, x[k], x[k + 1]) for k in range(len(x) - 1)]
+
+    for trunc in (6.0, calib.TRUNC):                     # coarse to fine: wide capture first, then precise
+        for k, i in enumerate(idx):
+            P = camera(x[k], size)
+            seen = np.flatnonzero(geom.visible(P, X, size))
+            paint[k] = seen if len(seen) >= MIN_PAINT else seen[:0]
+        r, lam = terms(x), 1e-3
+        for _ in range(12):
+            rows, cols, vals, at = [], [], [], 0
+            for n, rn in enumerate(r):
+                k = n if n < len(x) else n - len(x)
+                for who in ((k,) if n < len(x) else (k, k + 1)):
+                    J = np.empty((len(rn), 7))
+                    for c in range(7):
+                        y = x[who].copy()
+                        y[c] += NUDGE[c]
+                        J[:, c] = ((alone(k, y) if n < len(x) else between(k, *((y, x[k + 1]) if who == k else (x[k], y)))) - rn) / NUDGE[c]
+                    a, b = np.indices(J.shape)
+                    rows.append((a + at).ravel()); cols.append((b + 7 * who).ravel()); vals.append(J.ravel())
+                at += len(rn)
+            J = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), (at, x.size))
+            A, g, cost = J.T @ J, J.T @ np.concatenate(r), sum(v @ v for v in r)
+            while lam < 1e8:
+                dx = spsolve((A + sp.diags(lam * A.diagonal() + 1e-9)).tocsc(), -g).reshape(x.shape)
+                r2 = terms(x + dx)
+                if (cost2 := sum(v @ v for v in r2)) < cost:
+                    break
+                lam *= 5
+            else:
                 break
-            found[i] = (x, px)
-            bad = bad + [i] if px > LOST_PX else []
-            prev, cur, i = cur, x, i + step
-        for i in bad:
-            del found[i]
-    idx = np.array(sorted(found))
-    return idx, np.array([camera(found[i][0], C, size) for i in idx]), np.array([found[i][1] for i in idx])
+            x, r, lam = x + dx, r2, lam / 3
+            if cost - cost2 < 1e-3 * cost:
+                break
+    px = [float(np.median(calib.sample(edges[i], geom.project(camera(x[k], size), X[paint[k]])[0]))) if len(paint[k]) else np.nan
+          for k, i in enumerate(idx)]
+    return np.array(idx), x, np.array(px)
+
+
+def track(cals):
+    """cals: every calibration of one shot."""
+    frames = video.read_all(cals[0]["video"])
+    size, mirror = tuple(cals[0]["size"]), cals[0]["mirror"]
+    offset = np.mean([c["offset"] for c in cals], 0)
+    X, keys, clicks = calib.paint_points(offset, mirror), {}, {}
+    for c in cals:
+        K, R, t = calib.pose_of(c)
+        keys[c["frame"]] = np.r_[np.log(K[0, 0]), geom.rot_vector(R), -R.T @ t]
+        marks = calib.read_marks(c["points"])
+        clicks[c["frame"]] = lambda y, marks=marks: calib.residuals(
+            np.r_[np.exp(y[0]), y[1:4], -geom.rotation(y[1:4]) @ y[4:7], offset], size, marks, mirror) / calib.CLICK_SIGMA
+    warp = follow_texture(frames)
+    start = first_guess(warp, keys, X, size)
+    idx, x, px = solve_shot(start, warp, {i: calib.edge_distance(frames[i]) for i in start}, clicks, X, size)
+    return idx, np.array([camera(y, size) for y in x]), px
 
 
 def main(paths):
+    shots = {}
     for path in paths:
         cal = json.load(open(path))
-        frames, P, paint = track(cal)
-        out = path.replace(".calib.json", ".track.npz")
-        np.savez(out, frames=frames, P=P, paint_px=paint)
-        print(f"{cal['video']}: tracked frames {frames[0]}-{frames[-1]} (key {cal['frame']}), "
-              f"paint median {np.median(paint):.2f} px, worst {np.nanmax(paint):.2f} px -> {out}")
+        shots.setdefault(cal["video"], []).append(cal)
+    for name, cals in shots.items():
+        idx, P, px = track(cals)
+        out = name.rsplit(".", 1)[0] + ".track.npz"
+        np.savez(out, frames=idx, P=P, paint_px=px, mirror=cals[0]["mirror"], size=cals[0]["size"],
+                 offset=np.mean([c["offset"] for c in cals], 0))
+        C = np.array([-np.linalg.solve(p[:, :3], p[:, 3]) for p in P])
+        print(f"{name}: frames {idx[0]}-{idx[-1]} from {len(cals)} calibrated frame(s); paint median {np.nanmedian(px):.2f} px, "
+              f"worst {np.nanmax(px):.2f} px; camera moves {np.ptp(C, 0).max():.2f} m -> {out}", flush=True)
 
 
 if __name__ == "__main__":

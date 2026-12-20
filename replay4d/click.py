@@ -78,7 +78,7 @@ def main():
                 a, b = d[0], d[1]
                 cv2.line(panel, to_map(a - 20 * (b - a)), to_map(a + 20 * (b - a)), col, 3 if big else 1)
             else:
-                p = d + [0, corner.GAP0, 0] if kind == "gpt" else d
+                p = d + [0, corner.OFFSET0[1], 0] if kind == "gpt" else d
                 cv2.circle(panel, to_map(p), 9 if big else 3, col, 2 if big else -1)
 
         for name, kind, d in marks:
