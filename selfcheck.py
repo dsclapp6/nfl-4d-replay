@@ -215,13 +215,46 @@ for q in shots:
 spot = call.planted(body.Views(shots, seen), timing, times, J["toe_r"], 162, 170, 0.03)
 assert np.linalg.norm(spot - still[:2]) < 0.015, spot
 
-#    The last step is the last foot to stand still, measured at the shoe's outer edge, not a foot that skims the grass.
+#    A step is a foot that stands still, measured at the shoe's outer edge, not one that skims the grass.
 step = np.tile(pose + [0, 1, 1.0], (len(times), 1, 1))
 slide = np.maximum(times - 170, 0)[:, None] * [0.1, 0, 0]
 step[:, J["toe_r"]], step[:, J["small_toe_r"]] = still + slide, still - [0, 0.04, 0] + slide
 step[(times == 172.5) | (times == 173)] = step[times == 172][0]                                 # a flicker of noise is no step
-when, which, edge = call.last_step(times, step, 178, body.Views(shots, seen), timing)
-assert which == "toe_r" and 169 <= when <= 171 and abs(edge - 0.06) < 0.02, (when, which, edge)
+found, _ = call.steps(times, step, 178, body.Views(shots, seen), timing)
+(when, which, edge), = found
+assert which == "toe_r" and 169 <= when <= 171 and abs(edge - 0.06) < 0.02, found
+
+#    Every step counts: left foot out at 164, then right foot in at 170. The same left foot down for a moment, seen by
+#    nobody, or out of sight, is doubt, and a doubt blocks "touchdown" but never hides an out.
+toes = [J["toe_l"], J["small_toe_l"]]
+out_at = np.array([[3.5, -0.10, 0.03], [3.5, -0.14, 0.03]])
+
+
+def stepping(down, up, blind=None, skim=0.0):
+    """What the rebuild says when the left foot is down out of bounds from `down` to `up`, unseen from `blind` on."""
+    X, views = step.copy(), {}
+    away = np.maximum(np.maximum(down - times, times - up), 0)[:, None, None]
+    X[:, toes] = out_at + away * [0.2, 0, 0.1]
+    X[:, toes, 2] += (skim * (times - down) * (away[:, 0, 0] == 0))[:, None]            # still sinking: passing over the line, not on it
+    X[:, [J["hip_l"], J["hip_r"]], 1] = 0.3
+    for q in shots:
+        f, uv, w = (v.copy() for v in seen[q.name])
+        at = np.stack([np.interp(timing[q.name].live(f), times, X[:, j, k]) for j in range(26) for k in range(3)], 1).reshape(-1, 26, 3)
+        uv, w[:] = geom.project(q.P[0], at.reshape(-1, 3))[0].reshape(-1, 26, 2), 1
+        if blind:
+            w[np.ix_((timing[q.name].live(f) > blind) & (timing[q.name].live(f) < blind + 4), toes)] = 0
+        views[q.name] = f, uv, w
+    ball = np.c_[0.1 * (176 - times), np.full(len(times), -0.05), np.full(len(times), 0.4)]
+    return call.events(times, ball, np.ones(len(times), bool), X, body.Views(shots, views), timing)
+
+
+e = stepping(162, 165)
+assert [s[1] for s in e["steps"]] == ["toe_l", "toe_r"] and abs(e["step"][2] + 0.16) < 0.02 and not e["doubts"], e
+assert call.decide([e] * 20)["verdict"] == "no touchdown"
+for e, why in (stepping(162, 163), "for a moment"), (stepping(162, 165, 161.5), "well enough"), (stepping(100, 101, 162), "out of sight"):
+    assert e["step"][1] == "toe_r" and e["step"][2] > 0 and any(why in d for d in e["doubts"]), e
+    assert call.decide([e] * 20)["verdict"] == "undetermined"
+assert not stepping(162, 163, skim=-0.05)["doubts"]                                          # a foot skimming over the line
 
 #    Disturbed rebuilds: the named camera really is left out, and sight lines and clocks move by about what is claimed.
 play = dict(shots=shots, timing=timing, t=times, Xb=X[:, :1], Xs=[X], views=[body.Views(shots, seen)],
@@ -257,7 +290,7 @@ X[:, J["wrist_l"], 1] = -0.3
 X[:, J["wrist_l"], 2] = 0.05 + 0.1 * (174 - times)
 early, late, name = call.leaves_bounds(times, X, 161)
 assert name == "wrist_l" and abs(late - 174) < 0.05 and abs(early - 172.6) < 0.05, (early, late, name)
-runs = lambda ball, out, y: [dict(ball=(ball, "pylon", None), out=(out, out + 1, "wrist_l"), step=(165, "toe_l", y))] * 10
+runs = lambda ball, out, y: [dict(ball=(ball, "pylon", None), out=(out, out + 1, "wrist_l"), step=(165, "toe_l", y), doubts=[])] * 10
 assert call.decide(runs(170, 172, 0.1))["verdict"] == "touchdown"
 assert call.decide(runs(170, 172, -0.1))["verdict"] == "no touchdown"
 assert call.decide(runs(174, 172, 0.1))["verdict"] == "no touchdown"

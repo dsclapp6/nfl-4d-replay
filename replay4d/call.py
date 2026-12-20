@@ -5,11 +5,12 @@
 The score counts if the ball crosses the goal-line plane inbounds, or touches the pylon, before the carrier
 touches anything out of bounds. So three moments matter:
   ball    the ball first reaches the goal-line plane or the pylon
-  foot    where the last push-off foot was: inside the sideline or on it
+  feet    every step on the way: inside the sideline or on it. The one nearest the sideline decides
   out     the carrier first touches the ground out of bounds
 Nothing is solved once and trusted. The whole reconstruction is repeated without each camera in turn and with
 every camera, click and clock disturbed by as much as they are known to be off. The call is only made if
 nearly every run agrees; otherwise it stays "undetermined".
+Only the part of the run the cameras saw is judged. A foot they lost near the sideline counts as doubt.
 
 Needs what body.py needs, plus bodies.npz. Saves <play folder>/call.json.
 """
@@ -29,6 +30,9 @@ CLOCK_OFF = 0.15       # live frames
 TOE_HEIGHT = 0.03      # m: the toe joint of a planted shoe, give or take TOE_OFF
 TOE_OFF = 0.01
 SHORTEST_STEP = 1.5    # live frames (50 ms): a foot slowing for less is in the air; a sprinter's foot stays down 80 ms or more
+SETTLE = 0.03          # m per live frame (0.9 m/s): a foot that never moves up or down slower than this didn't touch the ground
+HIDDEN = 2.4           # live frames (80 ms): a foot out of sight for this long can have taken a step
+REACH = 1.5            # m: a foot lands no further than this to the side of the hips, with room for error
 SHOE = 0.02            # m of shoe beyond the toe joints
 AGREE = 0.95           # share of runs that must agree before a call is made
 # Height of a solved joint when that body part touches the ground: the joint is inside the body. A hand is
@@ -96,30 +100,47 @@ def planted(views, timing, t, joint, start, end, height):
     return xy
 
 
-def last_step(t, X, before, views, timing, height=TOE_HEIGHT):
-    """The last foot on the ground before the dive: (moment it leaves, body part, y of the shoe's outer edge)."""
-    best = None
+def stretches(yes):
+    """(first, last) index of every unbroken stretch of True."""
+    return [(a, b - 1) for a, b in np.flatnonzero(np.diff(np.r_[0, yes, 0])).reshape(-1, 2)]
+
+
+def steps(t, X, before, views, timing, height=TOE_HEIGHT):
+    """Every step up to the dive, and why some may be missing: ([(moment it ends, body part, y of the shoe's outer
+    edge)] in order, [doubts])."""
+    found, doubts = [], []
+    seen = body.count_seen(views, timing, t, X) > 0
+    near = (np.minimum(X[:, J["hip_l"], 1], X[:, J["hip_r"], 1]) < REACH) & (t < before)
+    near &= np.cumsum(seen.any(1)) > 0                                       # from the moment the cameras pick the player up
     for side in "lr":
-        toe = X[:, J[f"toe_{side}"]]
-        speed = np.linalg.norm(np.gradient(toe, t, axis=0)[:, :2], axis=1)
-        down = (toe[:, 2] < 0.12) & (speed < 0.06) & (t < before)
-        edge = np.flatnonzero(np.diff(np.r_[0, down, 0]))
-        steps = [(a, b - 1) for a, b in edge.reshape(-1, 2) if t[b - 1] - t[a] >= SHORTEST_STEP]
-        if not steps:
-            continue
-        start, end = steps[-1]
-        at = [planted(views, timing, t, J[f"{j}_{side}"], t[start], t[end], height) for j in ("toe", "small_toe")]
-        if all(p is not None for p in at) and (best is None or t[end] > best[0]):
-            best = float(t[end]), f"toe_{side}", float(min(p[1] for p in at) - SHOE)
-    return best
+        toes = [J[f"toe_{side}"], J[f"small_toe_{side}"]]
+        toe = X[:, toes[0]]
+        move = np.gradient(toe, t, axis=0)
+        speed = np.linalg.norm(move[:, :2], axis=1)
+        for a, b in stretches((toe[:, 2] < 0.12) & (speed < 0.06) & (t < before)):
+            at = [planted(views, timing, t, j, t[a], t[b], height) for j in toes]
+            judged = all(p is not None for p in at)
+            edge = float(min(p[1] for p in at) if judged else X[a:b + 1, toes, 1].min()) - SHOE
+            if t[b] - t[a] < SHORTEST_STEP:
+                if edge < 0 and np.abs(move[a:b + 1, 2]).min() < SETTLE:          # out, and down rather than passing over
+                    doubts.append("a foot may have touched down out of bounds for a moment")
+            elif judged:
+                found.append((float(t[b]), f"toe_{side}", edge))
+            elif near[a:b + 1].any():
+                doubts.append("a step near the sideline was not seen well enough to judge")
+        if any(t[b] - t[a] + 2 * body.STEP >= HIDDEN for a, b in stretches(near & ~seen[:, toes].any(1))):
+            doubts.append("a foot was out of sight near the sideline for long enough to take a step")
+    return sorted(found), sorted(set(doubts))
 
 
 def events(t, B, known, X, views, timing, height=TOE_HEIGHT):
+    """What happened in one rebuild. `step` is the step that decides: the one nearest the sideline, or None."""
     hit = ball_scores(t, B, known)
     if hit is None:
         return None
-    step = last_step(t, X, hit[0], views, timing, height)
-    return dict(ball=hit, step=step, out=leaves_bounds(t, X, (step[0] if step else t[0]) + 1.5))
+    found, doubts = steps(t, X, hit[0], views, timing, height)
+    return dict(ball=hit, step=min(found, key=lambda s: s[2]) if found else None, steps=found, doubts=doubts,
+                out=leaves_bounds(t, X, (found[-1][0] if found else t[0]) + 1.5))
 
 
 def disturbed(r, seed=None, without=None):
@@ -152,17 +173,19 @@ def disturbed(r, seed=None, without=None):
 
 
 def decide(runs):
-    """Verdict from all the disturbed rebuilds. A rebuild that finds no ball or no last step agrees with nothing."""
+    """Verdict from all the disturbed rebuilds. A rebuild that finds no ball or no step agrees with nothing, and one
+    that may have missed a step cannot say touchdown."""
     held = [e for e in runs if e and e["step"]]
     ball_first = [e["out"] is None or e["ball"][0] < e["out"][0] for e in held]
     out_first = [e["out"] is not None and e["ball"][0] > e["out"][1] for e in held]
     inside = [e["step"][2] > 0 for e in held]
-    good = sum(a and b for a, b in zip(inside, ball_first))
+    good = sum(a and b and not e["doubts"] for a, b, e in zip(inside, ball_first, held))
     bad = sum(not a or b for a, b in zip(inside, out_first))
     n, need = len(runs), int(np.ceil(AGREE * len(runs)))
     verdict = "touchdown" if n and good >= need else "no touchdown" if n and bad >= need else "undetermined"
     return dict(verdict=verdict, runs=n, need=need, touchdown=good, no_touchdown=bad,
-                foot_inside=sum(inside), ball_before_out=sum(ball_first), out_before_ball=sum(out_first))
+                foot_inside=sum(inside), ball_before_out=sum(ball_first), out_before_ball=sum(out_first),
+                in_doubt=sum(bool(e["doubts"]) for e in held))
 
 
 def span(values):
@@ -177,8 +200,9 @@ def judge(r):
     runs += [(f"disturbed {i + 1}", disturbed(r, seed=i)) for i in range(NOISE_RUNS)]
     for name, e in runs:
         print(f"  {name:<18}" + ("ball never crosses" if not e else f"ball {e['ball'][0]:.1f} ({e['ball'][1]})"
-              + (f", last foot {100 * e['step'][2]:+.0f} cm" if e["step"] else ", no last step found")
-              + (f", out {e['out'][0]:.1f}-{e['out'][1]:.1f} ({e['out'][2]})" if e["out"] else ", never out")), flush=True)
+              + (f", nearest of {len(e['steps'])} steps {100 * e['step'][2]:+.0f} cm" if e["step"] else ", no step found")
+              + (f", out {e['out'][0]:.1f}-{e['out'][1]:.1f} ({e['out'][2]})" if e["out"] else ", never out")
+              + "".join(f", {d}" for d in e["doubts"])), flush=True)
     good = [e for _, e in runs if e and e["step"]]
     out = decide([e for _, e in runs]) | dict(main=main, spread=dict(
         ball=span([e["ball"][0] for e in good]), foot=span([e["step"][2] for e in good]),
