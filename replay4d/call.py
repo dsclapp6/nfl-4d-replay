@@ -25,6 +25,9 @@ NOISE_RUNS = 16
 CAMERA_OFF = 0.03      # m: a camera's whole picture can be this far off near the pylon (marks vs. other cameras)
 POINT_OFF = 0.02       # m: jitter of one point in one frame
 CLOCK_OFF = 0.15       # live frames
+TOE_HEIGHT = 0.03      # m: the toe joint of a planted shoe, give or take TOE_OFF
+TOE_OFF = 0.01
+SHOE = 0.02            # m of shoe beyond the toe joints
 AGREE = 0.95           # share of runs that must agree before a call is made
 # Height of a solved joint when that body part touches the ground: the joint is inside the body. A hand is
 # given as a range, from lying flat to standing on its fingertips.
@@ -73,25 +76,44 @@ def leaves_bounds(t, X, after):
     return min(out) if out else None
 
 
-def last_step(t, X, before):
-    """The last foot on the ground before the dive: (moment it leaves, body part, y of its outer toe edge)."""
+def planted(views, timing, t, joint, start, end, height):
+    """Where a joint stayed put between two moments: the one point at a known height that fits every sight line.
+    Returns (x, y), or None if fewer than 4 pictures show it."""
+    rows = [(A[joint], b[joint], w[joint]) for _, _, k, q, A, b, w in views.rows(timing, t)
+            if start <= t[0] + (k + q) * body.STEP <= end and w[joint] > 0]
+    if len(rows) < 4:
+        return None
+    A, b, w = (np.array(v) for v in zip(*rows))
+    b = b - A[:, :, 2] * height
+    fit, xy = w, None
+    for _ in range(10):
+        xy = np.linalg.lstsq((A[:, :, :2] * fit[:, None, None]).reshape(-1, 2), (b * fit[:, None]).ravel(), rcond=None)[0]
+        fit = w * np.sqrt(body.robust(np.linalg.norm(A[:, :, :2] @ xy - b, axis=1), 0.05))
+    return xy
+
+
+def last_step(t, X, before, views, timing, height=TOE_HEIGHT):
+    """The last foot on the ground before the dive: (moment it leaves, body part, y of the shoe's outer edge)."""
     best = None
     for side in "lr":
         toe = X[:, J[f"toe_{side}"]]
-        speed = np.linalg.norm(np.gradient(toe, t, axis=0), axis=1)
-        down = np.flatnonzero((toe[:, 2] < 0.10) & (speed < 0.09) & (t < before))
-        if len(down) and (best is None or t[down[-1]] > best[0]):
-            stance = down[t[down] > t[down[-1]] - 3]
-            both = X[stance][:, [J[f"toe_{side}"], J[f"small_toe_{side}"]], 1]
-            best = float(t[down[-1]]), f"toe_{side}", float(np.median(both.min(1)) - 0.02)       # 2 cm of shoe beyond the joint
+        speed = np.linalg.norm(np.gradient(toe, t, axis=0)[:, :2], axis=1)
+        down = (toe[:, 2] < 0.12) & (speed < 0.06) & (t < before)
+        if not down.any():
+            continue
+        end = np.flatnonzero(down)[-1]
+        start = end - np.argmin(down[end::-1]) + 1 if not down[:end + 1].all() else 0
+        at = [planted(views, timing, t, J[f"{j}_{side}"], t[start], t[end], height) for j in ("toe", "small_toe")]
+        if all(p is not None for p in at) and (best is None or t[end] > best[0]):
+            best = float(t[end]), f"toe_{side}", float(min(p[1] for p in at) - SHOE)
     return best
 
 
-def events(t, B, known, X):
+def events(t, B, known, X, views, timing, height=TOE_HEIGHT):
     hit = ball_scores(t, B, known)
     if hit is None:
         return None
-    step = last_step(t, X, hit[0])
+    step = last_step(t, X, hit[0], views, timing, height)
     return dict(ball=hit, step=step, out=leaves_bounds(t, X, (step[0] if step else t[0]) + 1.5))
 
 
@@ -112,20 +134,22 @@ def disturbed(r, seed=None, without=None):
                 v.seen[s.name] = f, uv + (off + rng.normal(0, POINT_OFF, uv.shape)) * px[:, None, None], w
     Xb = body.solve(views[0], timing, r["t"], 1, False, X=r["Xb"], rounds=4)
     X = body.solve(views[1], timing, r["t"], len(JOINTS), True, X=r["Xs"][0], rounds=5)
-    return events(r["t"], Xb[:, 0], body.count_seen(views[0], timing, r["t"], Xb)[:, 0] > 0, X)
+    height = TOE_HEIGHT + (rng.normal(0, TOE_OFF) if seed is not None else 0)
+    return events(r["t"], Xb[:, 0], body.count_seen(views[0], timing, r["t"], Xb)[:, 0] > 0, X, views[1], timing, height)
 
 
 def decide(runs):
-    """Verdict from all the disturbed rebuilds."""
-    ok = [e for e in runs if e and e["step"]]
-    inside = np.mean([e["step"][2] > 0 for e in ok]) if ok else 0.0
-    first_ball = np.mean([e["out"] is None or e["ball"][0] < e["out"][0] for e in ok]) if ok else 0.0
-    first_out = np.mean([e["out"] is not None and e["ball"][0] > e["out"][1] for e in ok]) if ok else 0.0
-    good = np.mean([e["step"][2] > 0 and (e["out"] is None or e["ball"][0] < e["out"][0]) for e in ok]) if ok else 0.0
-    bad = np.mean([e["step"][2] <= 0 or (e["out"] is not None and e["ball"][0] > e["out"][1]) for e in ok]) if ok else 0.0
-    verdict = "touchdown" if good >= AGREE else "no touchdown" if bad >= AGREE else "undetermined"
-    return dict(verdict=verdict, runs=len(ok), share=float(max(good, bad)), foot_inside=float(inside),
-                ball_before_out=float(first_ball), out_before_ball=float(first_out))
+    """Verdict from all the disturbed rebuilds. A rebuild that finds no ball or no last step agrees with nothing."""
+    held = [e for e in runs if e and e["step"]]
+    ball_first = [e["out"] is None or e["ball"][0] < e["out"][0] for e in held]
+    out_first = [e["out"] is not None and e["ball"][0] > e["out"][1] for e in held]
+    inside = [e["step"][2] > 0 for e in held]
+    good = sum(a and b for a, b in zip(inside, ball_first))
+    bad = sum(not a or b for a, b in zip(inside, out_first))
+    n, need = len(runs), int(np.ceil(AGREE * len(runs)))
+    verdict = "touchdown" if n and good >= need else "no touchdown" if n and bad >= need else "undetermined"
+    return dict(verdict=verdict, runs=n, need=need, touchdown=good, no_touchdown=bad,
+                foot_inside=sum(inside), ball_before_out=sum(ball_first), out_before_ball=sum(out_first))
 
 
 def span(values):
@@ -133,7 +157,7 @@ def span(values):
 
 
 def judge(r):
-    main = events(r["t"], r["Xb"][:, 0], body.count_seen(r["ball"], r["timing"], r["t"], r["Xb"])[:, 0] > 0, r["Xs"][0])
+    main = events(r["t"], r["Xb"][:, 0], body.count_seen(r["ball"], r["timing"], r["t"], r["Xb"])[:, 0] > 0, r["Xs"][0], r["views"][0], r["timing"])
     if main is None:
         return dict(verdict="undetermined", runs=0, reason="the ball never reaches the goal line in view")
     runs = [(f"without {s.name}", disturbed(r, without=s.name)) for s in r["shots"]]

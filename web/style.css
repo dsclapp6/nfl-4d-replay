@@ -35,11 +35,9 @@ button:hover { border-color: var(--dim); }
 #play { width: 44px; min-height: 44px; padding: 0; background: var(--accent); color: #07120a; border: 0; }
 #track { position: relative; flex: 1; min-width: 0; padding-top: 22px; margin-top: 16px; }
 #time { width: 100%; margin: 0; height: 24px; accent-color: var(--accent); display: block; }
-#marks button { position: absolute; top: -4px; transform: translateX(-50%); min-height: 24px; padding: 0 6px; font-size: 12px; background: none; border: 0; color: var(--dim); }
+#marks button { position: absolute; top: calc(-4px - 18px * var(--level, 0)); transform: translateX(-50%); min-height: 24px; padding: 0 6px; font-size: 12px; background: none; border: 0; color: var(--dim); }
 #marks button:hover { color: var(--ink); }
-#marks button::after { content: ""; position: absolute; left: 50%; top: 22px; height: 10px; border-left: 2px solid currentColor; }
-#marks .high { top: -22px; }
-#marks .high::after { height: 28px; }
+#marks button::after { content: ""; position: absolute; left: 50%; top: 22px; height: calc(10px + 18px * var(--level, 0)); border-left: 2px solid currentColor; }
 #clock { width: 62px; text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
 
 @media (max-width: 640px) {
@@ -49,8 +47,7 @@ button:hover { border-color: var(--dim); }
   #layers { top: 8px; right: 8px; width: auto; padding: 8px 12px; }
   #layers[open] { width: min(270px, calc(100vw - 16px)); z-index: 2; }
   footer { padding-inline: 10px; }
-  #marks .high { top: -22px; }
-#marks .high::after { height: 28px; }
-#clock { display: none; }
+  #track { margin-top: 34px; }
+  #clock { display: none; }
   #views button, select { min-height: 44px; }
 }

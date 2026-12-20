@@ -101,9 +101,20 @@ def main(folder):
         for p, q in (edges.T, edges.T[::-1]):
             np.add.at(total, p, x[q]); np.add.at(count, p, 1)
         return total / count.reshape(-1, *[1] * (x.ndim - 1))
-    foot = np.isin(part, [PARTS.index("shoe")]) & (V[:, 1] < joints["ankle_l"][1])
-    for _ in range(60):                                          # toes melt together into a shoe
-        V[foot] = neighbors(V)[foot]
+    spokes = np.linspace(-np.pi, np.pi, 32, endpoint=False)
+    for side in "lr":                                            # wrap each bare foot in the outline of its slices: a shoe
+        foot = np.flatnonzero((main_bone == BONES.index(f"foot_{side}")) & (V[:, 1] < joints[f"ankle_{side}"][1] - 0.01))
+        shape = V[foot].copy()
+        middle = np.r_[(shape[:, 0].min() + shape[:, 0].max()) / 2, (shape[:, 1].min() + joints[f"toe_{side}"][1]) / 2]
+        for i, p in zip(foot, shape):
+            near = shape[np.abs(shape[:, 2] - p[2]) < 0.02][:, :2] - middle
+            d = p[:2] - middle
+            at = np.arctan2(d[1], d[0])
+            front = np.abs(np.angle(np.exp(1j * (spokes - at)))) < 1.2
+            outline = (near @ np.stack([np.cos(spokes), np.sin(spokes)])).max(0)
+            V[i, :2] = middle + d / np.linalg.norm(d) * (outline[front] / np.cos(spokes[front] - at)).min()
+        for _ in range(12):
+            V[foot] = neighbors(V)[foot]
 
     n = np.zeros_like(V)                                         # normals, to push pads and cloth outward
     c = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])

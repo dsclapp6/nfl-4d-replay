@@ -4,8 +4,7 @@
 
 Both come from OpenMMLab under Apache-2.0; see CREDITS.md. They are only needed to rebuild a play from footage.
 """
-import io
-import urllib.request
+import subprocess
 import zipfile
 from replay4d.people import MODELS
 
@@ -21,12 +20,17 @@ def main():
             print(f"{name}: already here")
             continue
         print(f"{name}: downloading {archive}", flush=True)
-        with urllib.request.urlopen(BASE + archive) as r:
-            z = zipfile.ZipFile(io.BytesIO(r.read()))
+        packed = MODELS / (archive + ".part")
+        # curl, because Python on a Mac often has no certificates to check the server with
+        if subprocess.run(["curl", "-fL", "--retry", "3", "-o", str(packed), BASE + archive]).returncode:
+            raise SystemExit(f"could not download {BASE + archive}")
+        z = zipfile.ZipFile(packed)
         inner = next(n for n in z.namelist() if n.endswith("end2end.onnx"))
         part = MODELS / (name + ".part")
         part.write_bytes(z.read(inner))
         part.rename(MODELS / name)               # so a broken download never looks finished
+        z.close()
+        packed.unlink()
 
 
 if __name__ == "__main__":

@@ -22,11 +22,11 @@ ROOT = Path(__file__).resolve().parent.parent
 SIZE, FPS = (1280, 720), 30
 # Each move: caption, seconds, live frames from the key moment (start, end), camera (eye, target) at start and end.
 MOVES = [
-    ("A real dive at the pylon, rebuilt in 3D from broadcast replays", 5, (-24, 10), ((5.6, 2.4, -6.6), (1.6, 0.7, 0)), ((2.4, 1.5, -5.6), (0.5, 0.5, 0))),
+    ("A real dive at the pylon, rebuilt in 3D from broadcast replays. Stripes: estimated", 5, (-24, 10), ((5.6, 2.4, -6.6), (1.6, 0.7, 0)), ((2.0, 1.4, -4.2), (0.5, 0.5, 0))),
     ("The same moment from a camera that never existed", 6, (-12, 8), ((-4.6, 1.5, 1.4), (0.8, 0.6, 0)), ((-2.2, 0.75, 1.5), (0.3, 0.45, 0))),
     ("Time stopped as the ball reaches the pylon", 6, (0, 0), ((-2.2, 0.75, 1.5), (0.3, 0.45, 0)), ((1.2, 1.5, -3.6), (0.5, 0.5, 0))),
     ("Measured joints: green from two or more cameras, amber estimated", 5, (-20, 8), ((3.4, 2.0, -4.6), (1.0, 0.7, 0)), ((1.4, 1.4, -4.2), (0.4, 0.5, 0))),
-    ("{call}", 4, (8, 14), ((1.4, 1.4, -4.2), (0.4, 0.5, 0)), ((0.6, 2.6, -5.4), (0.3, 0.4, 0))),
+    ("{call}", 4, (8, 14), ((1.4, 1.4, -4.2), (0.4, 0.5, 0)), ((0.0, 2.5, -3.2), (0.3, 0.3, 0))),
 ]
 SKELETON, STILL, LOOP = 3, (1, 0.62), (1, 2)      # moves: shows joints; the still (move, how far in); the short loop
 PAGE = """<style>body > :not(canvas) { display: none !important } canvas { width: %dpx !important; height: %dpx !important; position: static !important }</style>
@@ -35,7 +35,7 @@ const moves = %s, W = %d, H = %d, FPS = %d;
 while (!window.replay) await new Promise((r) => setTimeout(r, 100));
 const { seek, camera, scene, play, renderer } = replay;
 renderer.setAnimationLoop(null); renderer.setPixelRatio(1); renderer.setSize(W, H, false);
-camera.aspect = W / H; camera.updateProjectionMatrix();
+camera.fov = 42; camera.aspect = W / H; camera.updateProjectionMatrix();
 const skeleton = document.getElementById('skeleton'), key = (play.zero - play.t[0]) / (play.t[1] - play.t[0]);
 let n = 0;
 for (const [i, [, seconds, time, a, b]] of moves.entries()) {
@@ -101,7 +101,7 @@ def main():
     webbrowser.open(url)
     done.wait()
 
-    call = json.loads((ROOT / "web/plays/play-a.json").read_text())["call"]["title"]
+    call = json.loads((ROOT / "web/plays/pylon-dive-play-a.json").read_text())["call"]["title"]
     out = ROOT / "demo"
     out.mkdir(exist_ok=True)
     images = {k: Image.open(io.BytesIO(v)).convert("RGB") for k, v in sorted(frames.items())}

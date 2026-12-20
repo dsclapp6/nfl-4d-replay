@@ -144,6 +144,15 @@ clock, _ = body.align(shots[1], [(body.Views(shots, seen), others, 1.0)], sync.C
 probe = np.array([70, 95, 120, 150, 180])
 assert np.abs(clock.live(probe) - timing["b"].live(probe)).max() < 0.4, (clock.live(probe), timing["b"].live(probe))
 
+#    A joint that stays put on the ground is found from its sight lines alone, even with wild sightings.
+still = np.array([2.5, 0.12, 0.03])
+for q in shots:
+    f, uv, w = seen[q.name]
+    uv[:, J["toe_r"]] = geom.project(q.P[0], still[None])[0] + rng.normal(0, 1, (len(f), 2))
+    uv[::9, J["toe_r"]] += 60
+spot = call.planted(body.Views(shots, seen), timing, times, J["toe_r"], 162, 170, 0.03)
+assert np.linalg.norm(spot - still[:2]) < 0.015, spot
+
 # 8. The call (call.py): a ball that reaches the pylon at 170, hands that land out of bounds before or after.
 B = np.c_[0.085 + 0.1 * (170 - times), np.full(len(times), 0.3), np.full(len(times), 0.6)]
 known = np.ones(len(times), bool)
@@ -162,6 +171,7 @@ assert call.decide(runs(170, 172, -0.1))["verdict"] == "no touchdown"
 assert call.decide(runs(174, 172, 0.1))["verdict"] == "no touchdown"
 assert call.decide(runs(170, 172, 0.1) + runs(170, 172, -0.1))["verdict"] == "undetermined"
 assert call.decide(runs(170, 169.5, 0.1))["verdict"] == "undetermined"         # inside the hand's own range
+assert call.decide(runs(170, 172, 0.1) + [None] * 2)["verdict"] == "undetermined"       # failed rebuilds count against a call
 
 print("selfcheck OK: triangulation, refinement, calibration, arc fit and touchdown, corner calibration "
       "from clicks, replay sync, bodies, the call")

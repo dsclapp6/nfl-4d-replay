@@ -28,6 +28,7 @@ from replay4d.people import J, JOINTS
 STEP = 0.5             # live frames between solved moments
 LEAD, TAIL = 45, 25    # live frames rebuilt before the first and after the last ball sighting
 N = len(JOINTS)
+EDGE = 6               # px: joints this close to the picture's edge are ignored
 HEIGHT = 1.85          # m: starting guess for body size, only a loose pull
 # bone -> length as a fraction of height. Besides the limbs, a few ties keep shoulders, hips and head in shape.
 LENGTHS = {"head_top neck": .18, "neck pelvis": .29, "neck shoulder": .11, "shoulder elbow": .17, "elbow wrist": .15,
@@ -310,8 +311,10 @@ def others(shots, timing, data, taken, t):
     return [{name: np.concatenate([e[1] for e in g if e[0] == name]) for name in {e[0] for e in g}} for g in groups]
 
 
-def weights(score):
-    return np.where(score > people.GOOD, score.clip(0, 1), 0)
+def weights(kp, score, size):
+    """Trust in each joint. At the picture's edge the rest of the limb is cut off and the network only guesses."""
+    inside = ((kp > EDGE) & (kp < np.asarray(size) - EDGE)).all(-1)
+    return np.where(inside & (score > people.GOOD), score.clip(0, 1), 0)
 
 
 def as_views(shots, data, rows):
@@ -320,7 +323,7 @@ def as_views(shots, data, rows):
         if s.name in rows and len(rows[s.name]):
             d, i = data[s.name], np.asarray(rows[s.name])
             i = i[np.argsort(d["frame"][i])]
-            seen[s.name] = (d["frame"][i].astype(float), d["kp"][i].copy(), weights(d["score"][i]))
+            seen[s.name] = (d["frame"][i].astype(float), d["kp"][i].copy(), weights(d["kp"][i], d["score"][i], s.size))
     return Views(shots, seen)
 
 
@@ -344,7 +347,7 @@ def look_again(finder, films, shots, timing, t, X):
             a = people.body_angle(kp)
             q, score = finder.pose(films[s.name][f[i]], *people.body_box(kp, np.ones(N), a), a)
             if np.median(np.linalg.norm(q - kp, axis=1)) < 0.25 * np.ptp(kp, 0).max():     # else it found someone else
-                out.append((f[i], q, weights(score)))
+                out.append((f[i], q, weights(q, score, s.size)))
         if out:
             seen[s.name] = tuple(np.array(v, float) for v in zip(*out))
     return Views(shots, seen)

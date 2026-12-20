@@ -1,56 +1,88 @@
-# Build log
+# Build log: NFL 4D Replay
 
-How this was built, in the order it happened, including the parts that went wrong.
+How this was built and what went wrong along the way. For what it does and how to run it, see the [README](README.md).
 
-## 1. Start where the truth is known
+![The rebuilt dive, frozen just before the ball reaches the pylon](demo/still.jpg)
 
-Real football footage comes with no answer key, so the first version was a simulation: a pass landing 5 cm inside the sideline, filmed by four virtual cameras. The program only gets noisy pixel positions and has to work backwards to where the ball landed.
+## The idea
 
-It does that in three moves:
+When a player dives at the pylon, TV shows it from several angles. Each one is flat, and each hides something. Together they hold enough to rebuild the moment in 3D and look at it from anywhere, including places no camera stood.
 
-1. **Where is each camera?** Field markings have known positions. If you know where enough of them appear in a picture, only one camera position and zoom explains it.
-2. **Where is the ball?** Each camera gives a line of sight to the ball. Two or more lines cross at the ball.
-3. **When did it land?** Cameras take separate pictures, and the landing usually falls between two of them. Fitting a smooth falling curve through the ball's positions fills the gap.
+The question is whether that rebuild can be good enough to check a call, and honest enough to say when it can't.
 
-Repeating this 300 times with different noise gave an error of about 1.4 cm. Putting the cameras just 5 ms out of step made it 7.8 cm. A fast ball covers a lot of ground in 5 ms, so timing became the thing to worry about.
+## How it works, in everyday terms
 
-## 2. Real footage, and one corner of the field
+**The field is the ruler.** A goal line is 8 inches wide, a pylon is 18 inches tall, and the short marks beside the sideline are a yard apart. If you know where those appear in a picture, only one camera position and zoom explains it.
 
-The real test is a player diving at the pylon, shown live and then in slow-motion replays from other angles. None of the cameras show enough of the field to use the simulation's method directly, but they all show the goal-line corner: the pylon, two thick lines and some short yard marks.
+**Two sight lines make a point.** Each camera tells you the direction to the ball, but not how far away it is. Where the directions from two cameras cross, that's the ball. The same works for a knee or a hand.
 
-You click those marks once per shot. Clicks are only good to a few pixels, so the program then slides its model of the corner until the drawn lines sit on the painted ones.
+**The play is its own clock.** Nothing on screen says how much a replay is slowed down. But the sight lines only cross if both pictures show the same instant, so the program searches for the timing that makes them cross.
 
-**What went wrong:** the corner looks almost the same in a mirror, so some solutions put the camera on the wrong side or underground. The program tries both versions and rejects the impossible ones. Very long zoom shots look nearly flat, which broke the usual first guess, so it also tries cameras standing all around the corner.
+**Doubt is measured.** The whole thing is rebuilt 20 times, leaving out one camera at a time and then nudging every input by about as much as it could be wrong. If the answer flips, there is no answer.
 
-## 3. Cameras that move
+## What went wrong
 
-Broadcast cameras pan and zoom constantly. Solving one frame isn't enough, so the program follows the paint from frame to frame and updates the camera's direction and zoom each time. It assumes the camera stays in one place.
+### Starting with real footage would have hidden the errors
 
-**What went wrong:** it gave up at the first blurry frame, which cut the live shot off just before the ball arrived. Now it gives up only after five bad frames in a row.
+Real football has no answer key. So the first version was a simulation: a pass landing 5 cm inside the sideline, filmed by four pretend cameras. It came out right to about 1.4 cm. Then the cameras were put 5 thousandths of a second out of step, and the error grew to 7.8 cm. That was the first sign that timing would matter more than anything else.
 
-## 4. Finding the clock
+### The corner looks the same in a mirror
 
-A replay might be slowed down 2 times or 9 times, and nothing on screen says which. The ball answers the question. At the right speed and starting point, the sight lines from two cameras meet at the ball in every frame. At the wrong ones they miss each other. The program searches for the timing where they miss least.
+A goal-line corner and its mirror image look nearly identical, so early solutions put cameras on the wrong side of the field, or underground. The program now tries both and throws out the impossible one.
 
-**What went wrong:** matching each replay to the live shot separately sometimes settled on a speed that was plainly wrong. A picture strip with every camera lined up at the same moment showed it at once: one camera had the ball nowhere near the pylon. The program now compares the replays with each other too, and tries several starting points. The picture strip is still saved on every run, because it is the quickest way to catch a bad answer.
+### Following the paint lost the close-up
 
-## 5. How far to trust it
+TV cameras swing and zoom all the time. At first the program followed the painted lines from frame to frame, which failed whenever a close-up showed only a few of them.
 
-The first answer looked precise: the ball crossed over the pylon, 11 to 16 cm outside the sideline. Then the stress test repeated the work 18 times with less data and more noise:
+The fix was the grass. Thousands of small points on the ground are followed instead. They are very exact from one frame to the next but slowly drift, while the paint is rougher but never drifts. Using both together works.
 
-- **When** it reached the goal line barely moved. Every run agreed to within about one live frame.
-- **Where across the field** moved from 25 cm outside the sideline to 25 cm inside.
+### The yard marks weren't where the rulebook puts them
 
-So the first answer was more confident than it deserved. The timing holds. The sideways position doesn't, and the results now say so.
+The cameras kept disagreeing by a little. The short yard marks beside the line were 14 cm further along than the rulebook spacing predicts. The program now measures that offset for each field, with all cameras agreeing on one value. Some marks had also been labeled wrongly, which the painted yard numbers helped sort out.
 
-A likely reason is the geometry. The live camera is about 180 m away, so a tiny pixel error becomes centimetres on the field, and the other cameras only partly make up for it.
+### Players landed in two places at once
 
-## 6. Writing the solver instead of borrowing it
+Two of the cameras are high up and more than 100 meters away. From there, the goal-line corner is a tiny target, and a small error in zoom looks almost the same as standing further back. The same defender came out in two different places depending on the camera.
 
-The camera solver first came from OpenCV. The one here was written from scratch and tested against it on 160 simulated views, where the two matched in accuracy. Video reading, edge finding and drawing shapes still use libraries, because rewriting those would not make the result better.
+Adding the big painted yard numbers as marks gave the far cameras something wide to hold on to. Defenders seen by both now land in the same spot, and the sight lines miss each other by a few centimeters.
 
-## What would make it better
+### A fourth angle had been sitting unused
 
-- A second sharp, close camera that sees the ball across the field. That is what the sideways position needs.
-- Tracking hands and feet, since a ruling also depends on whether the player was already out of bounds.
-- A play with a surveyed answer to check against.
+The first version used three angles and got the ball's sideways position wrong by up to 25 cm either way. A fourth shot from the same video had been set aside. It looks up the field from low behind the far end zone, so it sees sideways movement directly, which is what the others were bad at. With it, all four cameras agree on the ball to about 2 cm.
+
+### The replay changed speed halfway through
+
+With the ball solved, the player was still off by about 10 cm, and by as much as 40 cm in one shot. It looked like a camera error, but the drawn lines sat right on the paint.
+
+The replay itself was the problem. One runs about 5 times slower than life, then drops to about 8 times slower just as the ball arrives, presumably to linger on the big moment. The program had assumed one steady speed.
+
+Each replay now has a clock that can bend, fitted against the body as the *other* cameras see it. In the worst shot, the typical miss fell from around 35 cm to under 10.
+
+### The foot that moved 17 centimeters
+
+The last step decides a lot: if that foot touched the sideline, nothing after it counts. The first full run put the foot 6 cm *out*, with only 4 of 20 rebuilds saying it was in.
+
+The pictures didn't agree. In the close-up, there is clearly green grass between the shoe and the white paint. The main cause was the low camera at the far end, which cuts the foot off at the bottom of the frame. The joint network doesn't know that. It guesses where the toes would be, and the solver believed it.
+
+Two changes followed. Joints at the edge of the picture are now ignored, and a planted foot is measured as one still point using every frame that shows it. The foot moved to 11 cm *in*, with 17 of 20 rebuilds agreeing. Each camera that sees the foot properly puts it 13 to 26 cm in when used alone.
+
+That is a change made after seeing a result, so it deserves suspicion. The reason for it is visible in the picture, and the rule of 19 out of 20 stayed where it was. That rule still isn't met.
+
+### Was it a touchdown? (still open)
+
+Half of the question has an answer. The ball reached the pylon before anything touched down out of bounds in all 20 rebuilds, by about a tenth of a second. The free hand was still in the air.
+
+The other half doesn't. In 3 of the 20 rebuilds the last step touches the sideline, so the program says "undetermined". One sharp camera looking straight along the sideline would probably settle it.
+
+## What it taught
+
+- **Time is harder than space.** The largest remaining errors came from treating two pictures of different moments as the same one.
+- **A confident tool can be guessing.** The joint network gave an answer for a foot that wasn't in the picture. Checking what it could actually see mattered more than its score.
+- **Look at the picture.** Nearly every mistake here was found by drawing the answer back onto the frame.
+- **"Undetermined" is a result.** A replay that looks this convincing makes it easy to claim too much.
+
+## What's next
+
+- More plays, from different stadiums. One play can't show how often this works.
+- A play with a surveyed answer, to measure real accuracy rather than agreement between cameras.
+- Finding the field lines and the ball without any marking by hand.

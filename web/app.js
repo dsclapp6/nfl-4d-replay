@@ -12,7 +12,7 @@ const COLORS = {
 const toScene = ([x, y, z], mirror) => new THREE.Vector3(x, z, mirror ? y : -y);
 
 async function load() {
-  const name = new URLSearchParams(location.search).get('play') ?? 'play-a';
+  const name = new URLSearchParams(location.search).get('play') ?? 'pylon-dive-play-a';
   if (!/^[\w-]+$/.test(name)) throw new Error('That is not a play name.');
   const json = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`Could not load ${url} (${r.status}).`); return r.json(); };
   const gltf = new GLTFLoader();
@@ -69,7 +69,7 @@ function start({ play, body, helmet, ballModel, stadium }) {
 
   const joints = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(people.length * JOINTS.length * 3), 3))
     .setAttribute('color', new THREE.BufferAttribute(new Float32Array(people.length * JOINTS.length * 3), 3)),
-    new THREE.PointsMaterial({ size: 7, sizeAttenuation: false, vertexColors: true, depthTest: false, transparent: true }));
+    new THREE.PointsMaterial({ size: 7, toneMapped: false, sizeAttenuation: false, vertexColors: true, depthTest: false, transparent: true }));
   joints.visible = false; joints.frustumCulled = false; joints.renderOrder = 5;
   scene.add(joints);
 
@@ -97,7 +97,7 @@ function start({ play, body, helmet, ballModel, stadium }) {
     Overhead: [[0.8, 8.5, 0.01], [0.8, 0, 0]], Follow: null,
   };
   let follow = false, glide = null;
-  const reach = () => Math.max(1, 1.25 / camera.aspect);           // stand back on a narrow screen
+  const reach = () => Math.min(1.5, Math.max(1, 1.25 / camera.aspect));           // stand back on a narrow screen, but not into the stands
   function setView(name, jump) {
     follow = name === 'Follow';
     const [eye, aim] = VIEWS[name] ?? [[...carrierAt().add(new THREE.Vector3(1.2, 1.0, -4.2))], [...carrierAt()]];
@@ -130,7 +130,7 @@ function start({ play, body, helmet, ballModel, stadium }) {
       const seen = p.seen.slice(near * JOINTS.length, (near + 1) * JOINTS.length);
       const present = at >= p.from && at <= p.to;
       p.figure.fade(present ? p.opacity : 0);
-      if (present) p.figure.pose(points, seen, p.role === 'carrier' ? spot.clone() : null);
+      if (present) p.figure.pose(points, seen, p.role === 'carrier' && play.ballSeen[near] ? spot.clone() : null);
       for (let i = 0; i < JOINTS.length; i++) {
         joints.geometry.attributes.position.setXYZ(q * JOINTS.length + i, points[3 * i], present ? points[3 * i + 1] : -99, points[3 * i + 2]);
         const c = seen[i] > 1 ? [0.25, 0.9, 0.4] : [0.95, 0.66, 0];
@@ -143,6 +143,7 @@ function start({ play, body, helmet, ballModel, stadium }) {
     const across = new THREE.Vector3().subVectors(j[`wrist_${side}`], j[`elbow_${side}`]).cross(new THREE.Vector3(0, 1, 0));
     if (across.lengthSq() > 1e-4) ball.lookAt(spot.clone().add(across));
     halo.visible = held;
+    ball.visible = play.ballSeen[near] > 0;            // never show a ball nobody saw
     // The pylon is seen standing until the ball hits it and lying down afterwards; the fall between is drawn, not measured.
     const fall = play.pylonHit == null ? 0 : THREE.MathUtils.clamp((play.t[0] + at * (play.t[1] - play.t[0]) - play.pylonHit) / 6, 0, 1);
     pylon.rotation.z = fall * fall * Math.PI / 2;
@@ -169,7 +170,6 @@ function start({ play, body, helmet, ballModel, stadium }) {
     const b = document.createElement('button'), k = (e.t - play.t[0]) / (play.t[1] - play.t[0]);
     b.textContent = e.label; b.style.left = `${100 * k / last}%`;
     b.onclick = () => { setPlaying(false); seek(k); };
-    b.className = $('marks').children.length % 2 ? 'high' : '';
     $('marks').append(b);
   }
   addEventListener('keydown', (e) => {
@@ -191,6 +191,8 @@ function start({ play, body, helmet, ballModel, stadium }) {
   const toggle = (id, thing) => { $(id).onchange = () => { thing.visible = $(id).checked; }; };
   toggle('goal-plane', planes.goal); toggle('side-plane', planes.side); toggle('trail', trail); toggle('cameras', rigs); toggle('skeleton', joints);
   $('layers').open = innerWidth > 900;
+  const panels = [$('layers'), $('call').querySelector('details')];
+  panels.forEach((d, i) => d.addEventListener('toggle', () => { if (d.open && innerWidth <= 640) panels[1 - i].open = false; }));
   $('verdict').textContent = play.call.title;
   $('confidence').textContent = play.call.confidence;
   for (const r of play.call.reasons) { const li = document.createElement('li'); li.textContent = r; $('reasons').append(li); }
@@ -201,7 +203,16 @@ function start({ play, body, helmet, ballModel, stadium }) {
   const resize = () => {
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = innerWidth / innerHeight;
+    camera.fov = camera.aspect < 0.8 ? 60 : 42;
     camera.updateProjectionMatrix();
+    const placed = [];                                // lift a label until it clears the ones already placed
+    for (const b of $('marks').children) {
+      const { left, right } = b.getBoundingClientRect();
+      let level = 0;
+      while (placed.some((q) => q.level === level && left < q.right && right > q.left)) level++;
+      placed.push({ left, right, level });
+      b.style.setProperty('--level', level);
+    }
   };
   addEventListener('resize', resize);
   resize();

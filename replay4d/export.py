@@ -32,9 +32,8 @@ def explain(c, fps):
         return dict(title=TITLES[c["verdict"]], confidence=c["reason"], reasons=[], limits="")
     e, s, n = c["main"], c["spread"], c["runs"]
     ball, how, _ = e["ball"]
-    share = f"{100 * c['share']:.0f}% of {n} rebuilds"
-    confidence = f"{share}, each with the inputs disturbed, agree." if c["verdict"] != "undetermined" else \
-        f"Only {share} agree on one answer, which is not enough to call it."
+    lean = "touchdown" if c["touchdown"] >= c["no_touchdown"] else "no touchdown"
+    confidence = f"{c[lean.replace(' ', '_')]} of {n} rebuilds, each with disturbed inputs, say {lean}. A call needs {c['need']}."
     reasons = [{"pylon": "The ball touches the pylon, which counts as reaching the end zone.",
                 "plane": "The ball crosses the goal-line plane inbounds."}[how]]
     if e["step"]:

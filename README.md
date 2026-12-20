@@ -1,143 +1,83 @@
 # NFL 4D Replay
 
-Rebuild a football play in 3D, over time, from the replay angles a TV broadcast already shows, and measure what a referee wants to know: did the ball reach the goal line, when, and where?
+Rebuilds a football play in 3D, over time, from the replay angles a TV broadcast already shows, then checks whether it was a touchdown.
 
-[![The rebuilt ball path reaching the goal-line plane beside the pylon](demo/still.png)](demo/demo.mp4)
+[![A rebuilt player dives at the pylon, seen from a viewpoint no camera had](demo/demo.webp)](demo/demo.mp4)
 
-Click the picture for the [24-second demo video](demo/demo.mp4). It shows reconstructions only, no footage:
+You are looking at a **real dive at the pylon**, rebuilt from four broadcast angles and shown from a camera that never existed. Click it for the full 26-second video. Every position and pose is measured from the footage. The player models, stadium and colors are stand-ins. Amber stripes mark any body part that fewer than two cameras saw, so its position is partly a guess.
 
-1. **Measured.** A real dive at the pylon, rebuilt from three broadcast angles.
-2. **Synthetic.** A simulated pass near the sideline, where the true answer is known, so the error can be measured.
+It has been tried on **one real play**, and there is no surveyed answer to compare it with. The footage isn't mine to share, so only the measured positions are included here. On this play the program says **undetermined**: the ball reached the pylon before the player touched out of bounds in all 20 rebuilds, but his last step landed too close to the sideline to be sure.
 
 This is a personal project, not affiliated with or endorsed by the NFL, its teams or any broadcaster.
 
-## Quick start
+## How it works
 
-Needs Python 3.12 or newer. No footage required.
+1. **Find the cameras.** Painted lines and pylons have known sizes. Marking them on one frame of each shot is enough to work out where that camera stood and how far it was zoomed in. The program then follows the camera through the rest of the shot.
+2. **Find the ball and the joints.** The ball is tracked in each shot, and a ready-made neural network marks 26 joints on every player.
+3. **Line up the clocks.** Replays run in slow motion at an unknown speed, and the speed can change partway through. At the right timing, the sight lines from different cameras meet at the ball and at the player's joints. At the wrong timing they miss.
+4. **Rebuild the play.** One solver finds the 3D path of the ball and of every joint that fits all cameras, keeps bones the same length and keeps feet out of the ground.
+5. **Check the call.** The whole rebuild is repeated 20 times, with each camera removed in turn and then with every input disturbed. At least 19 must agree, or the answer is "undetermined".
+
+## Try it
+
+Needs Python 3.12 or newer. The finished replay is included, so this opens it in your browser with nothing to install:
 
 ```bash
 git clone https://github.com/dsclapp6/nfl-4d-replay.git
 cd nfl-4d-replay
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-
-python -m replay4d.synthetic     # simulate a play, rebuild it, make the call
-python selfcheck.py              # check the maths against known answers
+python3 -m replay4d.build
 ```
 
-`replay4d.synthetic` films a simulated pass with four virtual cameras, then works only from noisy pixels: it calibrates each camera, rebuilds the ball, finds the landing spot and calls it in or out, 300 times over. Try a closer call or badly synced cameras:
+Drag to orbit, scroll to zoom, and scrub the timeline. You can fade each player, show the goal-line and sideline planes, and see where the real cameras stood. Space plays, the arrow keys step, and 1 to 6 switch views.
 
-```bash
-python -m replay4d.synthetic --land-y -0.02   # 2 cm onto the line
-python -m replay4d.synthetic --sync-ms 5      # cameras 5 ms out of step
-```
+For everything else, install the libraries first: `python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt`
 
-To render the demo again: `pip install -r requirements-demo.txt`, then `python -m replay4d.demo`.
+| Command | What it does |
+|---|---|
+| `python selfcheck.py` | Tests every stage against made-up plays with known answers |
+| `python -m replay4d.synthetic` | Simulates a pass near the sideline, rebuilds it 300 times and makes the call |
+| `python -m replay4d.synthetic --sync-ms 5` | The same with cameras 5 ms out of step |
+| `python -m replay4d.get_models` | Downloads the two networks needed for your own clips (280 MB) |
 
-## How it works
+### Your own clips
 
-| Step | Module | What it does |
+You need the live shot and at least one replay from another angle, each with a clear frame of the goal-line corner. Put a video you have the right to use in `footage/`, which git ignores.
+
+1. `python -m replay4d.split footage/my-play.mp4` cuts it into single-camera shots.
+2. `python -m replay4d.click footage/my-play/shot_000.mp4 --frame 166` opens a window for marking the field. Do this once per shot.
+3. Write `footage/my-play/play.json`, which lists the shots (live one first) and where the ball is in a frame or two of each: `{"title": "My play", "shots": {"shot_000": {"ball": [[166, 350, 147]]}}}`. The numbers are the frame, then the ball's position in pixels. [ball.py](replay4d/ball.py) explains the options.
+4. `python -m replay4d.build footage/my-play/play.json` does everything else and opens the replay.
+
+Check the `.overlay.jpg` pictures it saves next to the clips. If the drawn lines don't sit on the paint, don't trust the result.
+
+## Accuracy and limits
+
+| Test | Truth | Result |
 |---|---|---|
-| Split | `split.py` | Cuts a compilation into single-camera shots at hard cuts, wipes and dissolves |
-| Mark | `click.py` | A window for clicking known field marks (pylon corners, painted lines) on one frame |
-| Calibrate | `calib.py` | Solves the camera's position, direction and zoom from the marks, then snaps the model onto the real paint |
-| Follow the camera | `track.py` | Carries that through every frame as the camera pans and zooms, by keeping the paint lined up |
-| Follow the ball | `ball.py` | Tracks the ball, or the hand holding it, in each shot |
-| Sync and rebuild | `sync.py` | Finds each replay's slow-motion speed and start, rebuilds the ball in 3D, and finds where it meets the goal-line plane |
-| Stress-test | `stress.py` | Repeats the rebuild with worse inputs to see how far the answer moves |
-| Re-view | `render.py` | Redraws the ground from viewpoints no camera had |
+| Simulated pass, cameras in step | 5.0 cm inside the line | 5.0 ± 1.4 cm, called in |
+| Simulated pass, cameras in step | 2.0 cm out | 2.0 ± 1.4 cm out, too close to call |
+| Simulated pass, cameras 5 ms out of step | 5.0 cm inside | 4.4 ± 7.8 cm, too close to call |
+| Real dive: do the cameras agree on the ball? | Unknown | Sight lines miss each other by 1 to 2 cm |
+| Real dive: do they agree on the ball carrier's joints? | Unknown | Typically within 3 to 5 cm; 8 cm for the low camera at the far end |
+| Real dive: ball at the pylon before anything lands out | Unknown | 20 of 20 rebuilds, by 91 to 132 ms |
+| Real dive: last step inside the sideline | Unknown | 17 of 20 rebuilds, from 12 cm out to 22 cm in |
+| Other real plays, or a play with a surveyed answer | | **Not tested** |
 
-`geom.py` holds the shared camera maths and `corner.py` the field dimensions.
+- Agreement between cameras is not proof. A mistake shared by all of them would not show up.
+- I changed how the last step is measured after seeing its first result, because one camera cut the foot off at the edge of the picture. The 19-of-20 rule was not changed. The [build log](BUILD_LOG.md) has both results.
+- The call covers the ball, the feet and the first touch out of bounds. It does not judge whether the ball was held firmly, or any foul.
+- The way the ball points is drawn, not measured. So are the pylon's fall, fingers and faces.
+- Only plays at a goal-line corner work, because finding the cameras relies on the pylon and the lines around it.
+- Marking the field and the ball is still done by hand. Some settings fit this play only, such as the colors used to find the ball and the area where the TV graphics sit.
 
-The [build log](BUILD_LOG.md) tells the story in plain language, including what went wrong.
+## The story
 
-Two ideas do most of the work:
+Four camera angles of one dive wouldn't line up, by as much as 40 cm, and the reason turned out to be a replay that changed speed halfway through: [the build log](BUILD_LOG.md) has the whole story.
 
-- **The field is the measuring tape.** Painted lines and pylons have known sizes, so one frame showing the goal-line corner is enough to work out where the camera stood.
-- **The ball is the clock.** Replays come at unknown speeds with no timestamps. At the right timing, the sight lines from different cameras to the ball meet at one point in space; at the wrong timing they miss.
+## Credits
 
-## Results
+**Built here:** finding the cameras, following them, lining up the clocks, the 3D solver, the call and the viewer.
 
-### Synthetic pass (truth known)
-
-Four simulated 60 fps cameras, 1 px marking noise, 1.5 px ball noise, 15% of views hidden:
-
-| Test | Estimated distance inside the line | Call |
-|---|---|---|
-| Lands 5 cm in, cameras in sync | 5.0 ± 1.4 cm | In, all 300 runs agree |
-| Lands 2 cm out, cameras in sync | −2.0 ± 1.4 cm | Too close to call (93% say out) |
-| Lands 5 cm in, cameras 5 ms out of sync | 4.4 ± 7.8 cm | Too close to call (71% say in) |
-
-Good sync matters more than anything else here: 5 ms of error is worth more than all the pixel noise.
-
-### Real pylon dive (no ground truth)
-
-One dive, three broadcast angles at 640×360. Each camera was solved separately, and all three agree on which corner they show and on where the yard marks start.
-
-| Shot | Camera found | Marks fit to | Paint fit to |
-|---|---|---|---|
-| Live, long telephoto | about 180 m away, 31 m up | 2.1 px | 0.8 px |
-| Replay from above the end zone | 27 m away, 7 m up | 1.4 px | 0.5 px |
-| Low replay beside the pylon | 4.6 m away, 1.9 m up | 3.9 px | 1.4 px |
-
-The ball was rebuilt at 53 moments. Around a smooth path the points scatter by 3 cm along the field, 6 cm across it and 2 cm in height.
-
-| Part of the ball | Reaches the goal-line plane at live frame | Ball centre, outside the sideline | Height |
-|---|---|---|---|
-| Front tip, if it points forward | 172.1 | 13 cm | 49 cm |
-| Front side, if it is sideways | 172.5 | 19 cm | 44 cm |
-| Centre | 173.2 | 28 cm | 36 cm |
-
-One live frame is 33 ms. The pylon is 10 cm wide, just outside the sideline, and 46 cm tall.
-
-**How much to trust it.** `stress.py` redoes the timing and the path 18 times with parts of each ball track removed or noise added to all of them. Every run found a crossing, and across all of them:
-
-| | Range over 18 runs | Verdict |
-|---|---|---|
-| When the ball's leading edge reaches the plane | live frames 172.0 to 173.1 (about 37 ms) | Stable |
-| Height of the ball centre | 40 to 61 cm | Roughly pylon height |
-| Distance from the sideline | 25 cm outside to 25 cm inside | **Not settled** |
-
-So the rebuild says *when* the ball reached the goal line to about one live frame, but not *which side of the pylon* it crossed on.
-
-### What this does not settle
-
-- **Whether it was a touchdown.** The player's hands, feet and body are not tracked. In the low replay the free hand looks off the ground until just after the ball arrives, but that is a visual impression, not a measurement. If it touched out of bounds first, the play was already over.
-- **Whether the ball was over the pylon.** The sideways range above is several times wider than the pylon. The footage shows the ball hitting the pylon; the 3D alone can't prove it.
-- **Which way the ball pointed.** It is treated as a ball of the right size, which is why the table gives a range.
-- **Absolute accuracy on real footage.** Scatter and fit error show that the cameras agree with each other. They don't show that the answer is right, and nothing here was checked against a surveyed play.
-
-## Use your own clips
-
-Footage is not included, because it isn't mine to share. Put clips you have the right to use in `footage/`, which git ignores. A play needs the live shot and at least one replay from a different angle, each with a clear frame showing the goal-line corner. Run everything from the repo root.
-
-```bash
-python -m replay4d.split footage/my-play.mp4                          # if the angles are in one video
-python -m replay4d.click footage/my-play/shot_000.mp4 --frame 166     # once per shot; opens a window
-python -m replay4d.calib footage/my-play/*.clicks.json                # check the .overlay.jpg files
-python -m replay4d.track footage/my-play/*.calib.json
-python -m replay4d.ball  footage/my-play/shot_000.f166.calib.json 350 147 \
-                         footage/my-play/shot_001.f130.calib.json 412 163   # ball's pixel in each marked frame
-python -m replay4d.sync  footage/my-play/shot_000.f166.calib.json \
-                         footage/my-play/shot_001.f130.calib.json           # live shot first
-python -m replay4d.stress footage/my-play/shot_000.f166.calib.json \
-                          footage/my-play/shot_001.f130.calib.json          # how far to trust the answer
-python -m replay4d.render footage/my-play/*.calib.json                # optional
-```
-
-Check two pictures before trusting a number: in `*.overlay.jpg` the drawn lines must sit on the paint, and in `*.sync.jpg` every camera must show the same moment in each column.
-
-Known limits:
-
-- Only plays at a goal-line corner, because calibration uses the pylon and the lines around it.
-- The ball tracker looks for a red glove or a brown ball. Change `red_mask` in `ball.py` for other colours.
-- The TV graphics ignored during calibration are set for one network's layout (`MASKS` in `calib.py`).
-- Cameras are assumed to pan and zoom from a fixed spot with no lens distortion. A moving cable camera adds some error.
-
-## Built with
-
-The geometry, calibration, tracking, sync and 3D drawing are written from scratch on [NumPy](https://numpy.org) (BSD). The calibration solver replaced OpenCV's after matching its accuracy on 160 simulated views. Libraries do the rest: [OpenCV](https://opencv.org) (Apache 2.0) for video, edge detection, blob finding, template matching and drawing; [Matplotlib](https://matplotlib.org) (its own BSD-style licence) and [Pillow](https://python-pillow.org) (MIT-CMU) for plots and text. Only the demo uses [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg) (BSD), which downloads an FFmpeg binary under the GPL. It runs as a separate program and is not part of this repo.
-
-## Licence
+**Built on:** [RTMPose and YOLOX](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose) to find people and joints, [three.js](https://threejs.org) to draw, [MakeHuman](https://github.com/makehumancommunity/makehuman) for the player figure, three CC BY models from Poly Pizza, and NumPy, SciPy, OpenCV, ONNX Runtime and Matplotlib. [CREDITS.md](CREDITS.md) lists every author and license.
 
 [MIT](LICENSE) © 2026 Darioush Clapp
