@@ -9,7 +9,7 @@ import re
 import sys
 from pathlib import Path
 import numpy as np
-from replay4d import call, sync, video
+from replay4d import call, video
 from replay4d.body import STEP
 from replay4d.people import J
 
