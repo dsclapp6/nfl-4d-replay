@@ -10,11 +10,11 @@ With ball_half (half its size in px) the ball's own texture is followed. Without
 for that, and the red/brown blob nearest the predicted position is taken: the glove and ball together.
 
 shortcut: the color test assumes a red glove or a clearly brown ball; other plays need their own range.
-shortcut: the blob's middle is a few cm from the ball's; the close-ups outvote it.
+shortcut: the blob's middle is behind the ball's, about 10 cm from its front. The close-ups outvote it, and call.py
+counts it as doubt.
 
 Saves <shot>.ball.npz: frames, uv (n,2).
 """
-import json
 import sys
 from pathlib import Path
 import cv2
@@ -99,9 +99,15 @@ def track(F, marks, half):
 
 
 def main(path):
-    for name, shot in json.load(open(path))["shots"].items():
+    for name, shot in video.read_play(path)["shots"].items():
+        if not shot.get("ball"):
+            raise SystemExit(f"{name} has no ball marks in {path}; add one or two as the README shows")
         base = Path(path).parent / name
         F = video.read_all(f"{base}.mp4")
+        (h, w), (hx, hy) = F[0].shape[:2], shot.get("ball_half") or (0, 0)
+        for f, u, v in shot["ball"]:
+            if not (0 <= f < len(F) and hx <= u < w - hx and hy <= v < h - hy):
+                raise SystemExit(f"{name}: the ball mark {[f, u, v]} must be a frame from 0 to {len(F) - 1} and a spot well inside the picture")
         out, drift = track(F, {f: np.array([u, v], float) for f, u, v in shot["ball"]}, shot.get("ball_half"))
         if not out:
             raise SystemExit(f"{name}: nothing ball-colored near the marks")

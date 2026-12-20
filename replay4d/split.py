@@ -50,7 +50,11 @@ def main(path):
     hs = []
     while (ok := cap.read())[0]:
         hs.append(hist(ok[1]))
+    if not hs:
+        raise SystemExit(f"cannot read any frames from {path}")
     shots = find_shots(hs)
+    if not shots:
+        raise SystemExit(f"no shot in {path} lasts {MIN_LEN} frames or more")
 
     out = os.path.splitext(path)[0]
     os.makedirs(out, exist_ok=True)

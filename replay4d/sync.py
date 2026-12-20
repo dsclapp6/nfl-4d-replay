@@ -18,7 +18,7 @@ import json
 import sys
 from pathlib import Path
 import numpy as np
-from replay4d import calib
+from replay4d import calib, video
 
 CAP = 0.25             # m: a miss beyond this counts as an outlier
 MIN_OVERLAP = 8        # shared samples needed to score a timing
@@ -29,8 +29,12 @@ PAIR_RATES = np.geomspace(1 / 16, 16, 200)
 class Shot:
     """One camera's view: cameras, ball track, and what they need to be read at fractional frames."""
 
-    def __init__(self, base):
-        cam, ball = np.load(f"{base}.track.npz"), np.load(f"{base}.ball.npz")
+    def __init__(self, base, blob=False):
+        for step in ("track", "ball"):
+            if not Path(f"{base}.{step}.npz").exists():
+                raise SystemExit(f"{base}.{step}.npz is missing; run the {step} step first")
+        cam, ball = video.read_arrays(f"{base}.track.npz"), video.read_arrays(f"{base}.ball.npz")
+        self.blob = blob                                     # the ball was followed together with the glove
         self.name, self.video = Path(base).name, f"{base}.mp4"
         F = calib.world_flip(bool(cam["mirror"]))            # so that P takes plain corner coordinates
         self.P = np.concatenate([cam["P"][:, :, :3] @ F, cam["P"][:, :, 3:]], 2)
@@ -82,12 +86,12 @@ def save_clocks(path, clocks):
 
 
 def load_clocks(path):
-    return {k: Clock(*v) for k, v in json.load(open(path)).items()}
+    return {k: Clock(*v) for k, v in video.read_json(path).items()}
 
 
 def load(path):
-    play = json.load(open(path))
-    return [Shot(Path(path).parent / name) for name in play["shots"]]
+    play = video.read_play(path)
+    return [Shot(Path(path).parent / name, blob=not shot.get("ball_half")) for name, shot in play["shots"].items()]
 
 
 def focal(P, size):

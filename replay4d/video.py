@@ -1,5 +1,36 @@
-"""Reading frames. Video paths are relative to the folder you run from (the repo root)."""
+"""Reading frames, settings and saved results. Video paths are relative to the folder you run from (the repo root)."""
+import json
+import zipfile
 import cv2
+import numpy as np
+
+
+def read_json(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except OSError as e:
+        raise SystemExit(f"cannot open {path}: {e.strerror}")
+    except ValueError as e:
+        raise SystemExit(f"{path} is damaged or is not a JSON file: {e}")
+
+
+def read_play(path):
+    play = read_json(path)
+    shots = play.get("shots") if isinstance(play, dict) else None
+    if not isinstance(shots, dict) or len(shots) < 2 or not all(isinstance(s, dict) for s in shots.values()) or not play.get("title"):
+        raise SystemExit(f"{path} needs a title and at least two shots; the README shows an example")
+    return play
+
+
+def read_arrays(path):
+    try:
+        with np.load(path) as f:
+            return dict(f)
+    except OSError as e:
+        raise SystemExit(f"cannot open {path}: {e.strerror or e}")
+    except (ValueError, EOFError, zipfile.BadZipFile):
+        raise SystemExit(f"{path} is damaged; delete it and run the step that makes it again")
 
 
 def read_all(path):

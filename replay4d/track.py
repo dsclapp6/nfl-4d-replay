@@ -14,7 +14,6 @@ Following the paint alone was tried first: it lost the close-up whenever few lin
 Saves <shot>.track.npz: frames, P (n,3,4), mirror and offset (see calib.py), paint_px = median distance (px)
 of projected paint to the nearest real edge (nan where no paint is in view). ~1 px is good.
 """
-import json
 import sys
 import cv2
 import numpy as np
@@ -110,7 +109,7 @@ def solve_shot(start, warp, edges, clicks, X, size):
     for trunc in (6.0, calib.TRUNC):                     # coarse to fine: wide capture first, then precise
         for k, i in enumerate(idx):
             P = camera(x[k], size)
-            seen = np.flatnonzero(geom.visible(P, X, size))
+            seen = np.flatnonzero(calib.readable(P, X, size))
             paint[k] = seen if len(seen) >= MIN_PAINT else seen[:0]
         r, lam = terms(x), 1e-3
         for _ in range(12):
@@ -165,7 +164,7 @@ def track(cals):
 def main(paths):
     shots = {}
     for path in paths:
-        cal = json.load(open(path))
+        cal = video.read_json(path)
         shots.setdefault(cal["video"], []).append(cal)
     for name, cals in shots.items():
         idx, P, px = track(cals)

@@ -46,6 +46,8 @@ def read_marks(points):
     marks = {"pt": [], "gpt": [], "line": [], "gline": []}
     known = {n: (k, d) for n, k, d in corner.landmarks()}
     for name, uvs in points.items():
+        if name not in known:
+            raise SystemExit(f"there is no mark called '{name}'; corner.py lists the names")
         kind, d = known[name]
         if not kind.endswith("line") or len(uvs) >= 2:
             marks[kind].append((name, d, np.array(uvs, float)))
@@ -151,7 +153,9 @@ def paint_points(offset, mirror):
     for k in range(1, 26):
         far = 15 if k % 5 == 0 else gap + corner.MARK_LEN
         S += [((k * corner.YD + d, gap, 0), (k * corner.YD + d, far, 0)) for d in (shift - h, shift + h)]
-    pts = [np.linspace(p, q, max(2, int(np.linalg.norm(np.subtract(q, p)) / 0.05))) for p, q in S]
+        # the ends too: with the long sides alone, a model drawn too small still lies on paint and costs nothing
+        S += [((k * corner.YD + shift - h, y, 0), (k * corner.YD + shift + h, y, 0)) for y in ((gap,) if k % 5 == 0 else (gap, far))]
+    pts = [np.linspace(p, q, max(4, int(np.linalg.norm(np.subtract(q, p)) / 0.05))) for p, q in S]
     return np.concatenate(pts) @ world_flip(mirror)
 
 
@@ -176,6 +180,16 @@ def sample(D, uv, trunc=TRUNC):
     return np.where(ok, np.minimum(d, trunc), trunc)
 
 
+def readable(P, X, size):
+    """Which points land where paint can be looked up. Near the frame's border or a blanked graphic there is no edge to
+    find, and a penalty there would push the model back into view, shrinking it."""
+    uv, ok = geom.project(P, X)[0] / size, geom.visible(P, X, size)
+    m = 2 * TRUNC / np.array(size)
+    for x0, y0, x1, y1 in MASKS:
+        ok &= ((uv < [x0, y0] - m) | (uv > [x1, y1] + m)).any(1)
+    return ok & (uv > m).all(1) & (uv < 1 - m).all(1)
+
+
 def snap_to_paint(x, size, marks, mirror, img):
     """Pull the painted edges of the model onto the real paint. Returns x, points used, median px off.
 
@@ -189,7 +203,7 @@ def snap_to_paint(x, size, marks, mirror, img):
         return sample(D, geom.project(camera(x, size), X)[0])
 
     def near(x):
-        return (geom.project(camera(x, size), X)[1] > 0) & (off(x) < TRUNC)
+        return readable(camera(x, size), X, size) & (off(x) < TRUNC)
 
     for _ in range(3):   # re-pick which model points are near paint as the fit improves
         keep = near(x)
@@ -266,7 +280,7 @@ def draw(img, P, mirror, offset, col=(0, 255, 255)):
 
 def main(paths):
     mirrors = []
-    many = [json.load(open(path)) for path in paths]
+    many = [video.read_json(path) for path in paths]
     frames = [video.read_frame(c["video"], c["frame"]) for c in many]
     for path, clicks, frame, (cal, per) in zip(paths, many, frames, solve(many, frames)):
         K, R, t = pose_of(cal)

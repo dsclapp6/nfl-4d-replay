@@ -17,16 +17,18 @@ import json
 import sys
 from pathlib import Path
 import numpy as np
-from replay4d import body, corner, sync
+from replay4d import body, corner, sync, video
 from replay4d.people import J, JOINTS
 
 BALL = np.array([0.085, 0.14])      # m: half width and half length of a ball
-NOISE_RUNS = 16
+NOISE_RUNS = 60        # with a few, a close call comes down to luck
 CAMERA_OFF = 0.03      # m: a camera's whole picture can be this far off near the pylon (marks vs. other cameras)
+GLOVE = 0.10           # m: far cameras see glove and ball as one blob, whose middle trails the ball by up to this
 POINT_OFF = 0.02       # m: jitter of one point in one frame
 CLOCK_OFF = 0.15       # live frames
 TOE_HEIGHT = 0.03      # m: the toe joint of a planted shoe, give or take TOE_OFF
 TOE_OFF = 0.01
+SHORTEST_STEP = 1.5    # live frames (50 ms): a foot slowing for less is in the air; a sprinter's foot stays down 80 ms or more
 SHOE = 0.02            # m of shoe beyond the toe joints
 AGREE = 0.95           # share of runs that must agree before a call is made
 # Height of a solved joint when that body part touches the ground: the joint is inside the body. A hand is
@@ -43,6 +45,8 @@ def first(t, below):
 
 def reaches(t, B, known):
     """{"pylon": moment, "plane": moment} the ball first touches each, for the time the ball is in view."""
+    if not known.any():
+        return {}
     fine = np.arange(t[known][0], t[known][-1], 0.02)
     at = np.stack([np.interp(fine, t, B[:, k]) for k in range(3)], 1)
     box = at - np.clip(at, [-corner.PYLON, -corner.PYLON, 0], [0, 0, corner.PYLON_H])
@@ -99,10 +103,11 @@ def last_step(t, X, before, views, timing, height=TOE_HEIGHT):
         toe = X[:, J[f"toe_{side}"]]
         speed = np.linalg.norm(np.gradient(toe, t, axis=0)[:, :2], axis=1)
         down = (toe[:, 2] < 0.12) & (speed < 0.06) & (t < before)
-        if not down.any():
+        edge = np.flatnonzero(np.diff(np.r_[0, down, 0]))
+        steps = [(a, b - 1) for a, b in edge.reshape(-1, 2) if t[b - 1] - t[a] >= SHORTEST_STEP]
+        if not steps:
             continue
-        end = np.flatnonzero(down)[-1]
-        start = end - np.argmin(down[end::-1]) + 1 if not down[:end + 1].all() else 0
+        start, end = steps[-1]
         at = [planted(views, timing, t, J[f"{j}_{side}"], t[start], t[end], height) for j in ("toe", "small_toe")]
         if all(p is not None for p in at) and (best is None or t[end] > best[0]):
             best = float(t[end]), f"toe_{side}", float(min(p[1] for p in at) - SHOE)
@@ -132,6 +137,15 @@ def disturbed(r, seed=None, without=None):
                 P, _ = s.camera(f)
                 px = sync.focal(P, s.size) / np.linalg.norm(P[:, 2, :3] @ [0, 0, 0.5] + P[:, 2, 3:].T, axis=0)     # px per m near the pylon
                 v.seen[s.name] = f, uv + (off + rng.normal(0, POINT_OFF, uv.shape)) * px[:, None, None], w
+            if s.blob:
+                f, uv, w = views[0].seen[s.name]
+                P, _ = s.camera(f)
+                at = np.clip((r["timing"][s.name].live(f) - r["t"][0]) / body.STEP, 0, len(r["t"]) - 1).astype(int)
+                X, ahead = r["Xb"][at, 0], np.gradient(r["Xb"][:, 0], axis=0)[at]
+                ahead = ahead / np.maximum(np.linalg.norm(ahead, axis=1, keepdims=True), 1e-6) * rng.uniform(0, GLOVE)
+                depth = np.einsum("nj,nj->n", P[:, 2, :3], X) + P[:, 2, 3]
+                move = np.einsum("nij,nj->ni", P[:, :2, :3] - uv[:, 0, :, None] * P[:, 2:, :3], ahead) / depth[:, None]
+                views[0].seen[s.name] = f, uv + move[:, None], w
     Xb = body.solve(views[0], timing, r["t"], 1, False, X=r["Xb"], rounds=4)
     X = body.solve(views[1], timing, r["t"], len(JOINTS), True, X=r["Xs"][0], rounds=5)
     height = TOE_HEIGHT + (rng.normal(0, TOE_OFF) if seed is not None else 0)
@@ -177,7 +191,7 @@ def judge(r):
 def load_solution(path):
     """What body.build() returned, read back from bodies.npz."""
     folder = Path(path).parent
-    shots, d = sync.load(path), np.load(folder / "bodies.npz")
+    shots, d = sync.load(path), video.read_arrays(folder / "bodies.npz")
     timing = sync.load_clocks(folder / "sync.json")
     views, Xs = [], []
     while f"p{len(Xs)}" in d:

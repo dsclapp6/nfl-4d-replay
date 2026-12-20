@@ -7,7 +7,6 @@ Steps whose results are newer than everything they were made from are skipped.
 """
 import functools
 import http.server
-import json
 import subprocess
 import sys
 import threading
@@ -28,13 +27,16 @@ def run(module, args, makes, needs):
 
 
 def build(path):
+    from replay4d import export, video             # here, so that opening a finished replay needs nothing installed
     folder = path.parent
-    bases = [folder / name for name in json.load(open(path))["shots"]]
+    bases = [folder / name for name in video.read_play(path)["shots"]]
     made = lambda kind: [Path(f"{b}.{kind}") for b in bases]
     clicks = [sorted(folder.glob(f"{b.name}.f*[0-9].clicks.json")) for b in bases]
     for b, c in zip(bases, clicks):
+        if not Path(f"{b}.mp4").exists():
+            raise SystemExit(f"{b}.mp4 is missing")
         if not c:
-            raise SystemExit(f"{b.name} has no marked frame yet; make one with: python -m replay4d.click {b}.mp4 <frame>")
+            raise SystemExit(f"{b.name} has no marked frame yet; make one with: python -m replay4d.click {b}.mp4 --frame <frame>")
     calibs = [[Path(str(c).replace(".clicks.", ".calib.")) for c in cs] for cs in clicks]
     run("calib", sum(clicks, []), sum(calibs, []), sum(clicks, []))
     for b, c in zip(bases, calibs):
@@ -47,7 +49,6 @@ def build(path):
         run("sync", [path], [], [])                # body.py fine-tunes sync.json, so the two always run together
         run("body", [path], [], [])
     run("call", [path], [folder / "call.json"], solved)
-    from replay4d import export
     return export.main(path)
 
 

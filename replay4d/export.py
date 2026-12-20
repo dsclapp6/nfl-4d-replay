@@ -54,7 +54,7 @@ def explain(c, fps):
 
 def main(path):
     r, folder = call.load_solution(path), Path(path).parent
-    c, d = json.load(open(folder / "call.json")), np.load(folder / "bodies.npz")
+    c, d = video.read_json(folder / "call.json"), video.read_arrays(folder / "bodies.npz")
     t, B, ball_seen = r["t"], r["Xb"][:, 0], d["ball_seen"]
     fps = video.fps(r["shots"][0].video)
     e = c.get("main") or {}
@@ -78,7 +78,7 @@ def main(path):
         P, _ = s.camera([np.clip(r["timing"][s.name].frame(zero), s.cam_frames[0], s.cam_frames[-1])])
         cameras.append(dict(position=np.round(-np.linalg.solve(P[0, :, :3], P[0, :, 3]), 2).tolist(),
                             aim=np.round([np.interp(zero, t, B[:, k]) for k in range(3)], 2).tolist()))
-    name = re.sub(r"[^a-z0-9]+", "-", json.load(open(path))["title"].lower()).strip("-")
+    name = re.sub(r"[^a-z0-9]+", "-", video.read_play(path)["title"].lower()).strip("-")
     out = dict(t=[float(t[0]), float(t[0] + STEP)], n=len(t), zero=zero, fps=fps, offset=np.round(r["shots"][0].offset, 4).tolist(),
                ball=np.round(B, 3).tolist(), ballSeen=ball_seen.tolist(), pylonHit=call.reaches(t, B, ball_seen > 0).get("pylon"),
                events=events, call=explain(c, fps), cameras=cameras, people=people)

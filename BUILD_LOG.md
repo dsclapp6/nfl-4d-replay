@@ -18,7 +18,7 @@ The question is whether that rebuild can be good enough to check a call, and hon
 
 **The play is its own clock.** Nothing on screen says how much a replay is slowed down. But the sight lines only cross if both pictures show the same instant, so the program searches for the timing that makes them cross.
 
-**Doubt is measured.** The whole thing is rebuilt 20 times, leaving out one camera at a time and then nudging every input by about as much as it could be wrong. If the answer flips, there is no answer.
+**Doubt is measured.** The whole thing is rebuilt 64 times, leaving out one camera at a time and then nudging every input by about as much as it could be wrong. If the answer flips, there is no answer.
 
 ## What went wrong
 
@@ -68,11 +68,42 @@ Two changes followed. Joints at the edge of the picture are now ignored, and a p
 
 That is a change made after seeing a result, so it deserves suspicion. The reason for it is visible in the picture, and the rule of 19 out of 20 stayed where it was. That rule still isn't met.
 
+### The simulation had no air
+
+The first simulated pass flew as if in a vacuum. A real pass loses 10 to 20% of its speed on the way. A tester added an 11% loss, and a ball landing 5 cm *in* was called *out* in 99% of runs: a confident wrong answer.
+
+The simulation now slows the ball down, and the fit works out how strong the drag is along with the path. The same 5 cm comes back as 5.0 cm at 10, 15 and 20% loss. The program also says "too close to call" whenever the doubt reaches across the line, which is what it does for a ball 2 cm in or out.
+
+### Drawing the footage found a bug in the cameras
+
+The self-check tested the math but never looked at a picture. So there is now a small program that *draws* a play as three cameras would film it: grass, paint, pylon, slow motion and all. Since it drew the play, it knows every answer.
+
+The first result was bad. Even with perfect marks, some cameras drifted by 3 to 4 pixels. The program pulls its drawing of the field onto the real paint, and paint that left the edge of the picture counted as a miss. The cheapest way to avoid that was to shrink the field until everything fitted. Paint near the edge is now left out. The worst sideways error went from 5 cm to 2.5, and the real dive was rebuilt with the corrected cameras.
+
+### The self-check that missed almost everything
+
+To test the tests, faults were planted in the code one at a time. The old self-check noticed 1 of 18, and a later version 5 of 25. It now also runs the drawn play, follows a pretend player and checks that the repeated rebuilds really are disturbed. Writing those checks turned up a crash: a rebuild where no camera saw the ball stopped the program instead of counting against the call.
+
+### A step that wasn't one
+
+On pretend dives with a known answer, even clear touchdowns came out "undetermined". The doubt wasn't too large. In some rebuilds, the trailing foot seemed to pause for a sixtieth of a second while already in the air, and the program took that for the last step.
+
+A sprinter's foot stays down for 80 thousandths of a second or more, so anything under 50 no longer counts. No limit was loosened, and the clear touchdowns are now called.
+
 ### Was it a touchdown? (still open)
 
-Half of the question has an answer. The ball reached the pylon before anything touched down out of bounds in all 20 rebuilds, by about a tenth of a second. The free hand was still in the air.
+Half of the question has an answer. The ball reached the pylon before anything touched down out of bounds in every rebuild, by about a tenth of a second. The free hand was still in the air.
 
-The other half doesn't. In 3 of the 20 rebuilds the last step touches the sideline, so the program says "undetermined". One sharp camera looking straight along the sideline would probably settle it.
+The other half doesn't. The last step moved around as the method improved:
+
+| Version | Last step inside the line | Answer |
+|---|---|---|
+| First full run | 4 of 20 rebuilds | Undetermined |
+| Planted foot measured as one still point | 17 of 20 | Undetermined |
+| Old cameras, glove and ball counted as doubt | 19 of 20 | Touchdown, by the narrowest margin |
+| Corrected cameras, 64 rebuilds instead of 20 | 58 of 64 | Undetermined |
+
+That third row is why there are now 64 rebuilds. With 20, one lucky draw decides the answer. The foot is most likely about 11 cm inside, but the rebuilds run from 9 cm out to 26 cm in. One sharp camera looking straight along the sideline would probably settle it.
 
 ## What it taught
 

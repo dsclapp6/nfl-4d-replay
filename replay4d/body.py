@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 import numpy as np
 import scipy.sparse as sp
-from scipy.sparse.linalg import spsolve
+from scipy.linalg import solveh_banded
 from replay4d import people, sync, video
 from replay4d.people import J, JOINTS
 
@@ -85,6 +85,15 @@ def robust(r, scale):
     return 1 / (1 + (r / scale) ** 2)
 
 
+def solve_near(H, g):
+    """Solve H x = g, where each moment is only tied to the next two, so all of symmetric H sits near its diagonal."""
+    H = H.tocoo()
+    up, u = H.col >= H.row, int((H.col - H.row).max())
+    band = np.zeros((u + 1, H.shape[0]))
+    np.add.at(band, (u + H.row[up] - H.col[up], H.col[up]), H.data[up])
+    return solveh_banded(band, g, check_finite=False)
+
+
 def solve(views, timing, t, n, skeleton, rounds=12, sigma=0.035, X=None):
     """Positions (len(t), n, 3) of n points. skeleton: use bones and different limits for trunk and limbs."""
     T, dim = len(t), len(t) * n * 3
@@ -131,7 +140,7 @@ def solve(views, timing, t, n, skeleton, rounds=12, sigma=0.035, X=None):
             add(3 * (low[:, :1] * n + low[:, 1:]) + 2, np.full((len(low), 1), 1 / 0.01), np.full(len(low), 0.02 / 0.01))
             L = sp.csr_matrix((np.concatenate(vv), (np.concatenate(rr), np.concatenate(cc))), (q, dim))
             H, g = H + L.T @ L, g + L.T @ np.concatenate(rhs)
-        X = spsolve((H + sp.identity(dim) * 1e-6).tocsc(), g).reshape(T, n, 3)
+        X = solve_near(H + sp.identity(dim) * 1e-6, g).reshape(T, n, 3)
         if len(length) and it:                                    # lengths: what the sight lines suggest, pulled to a body
             sure = np.zeros((T, n))
             np.add.at(sure, (ks, jj.T), (w * (miss < 0.1)).T if it > 1 else w.T)
@@ -245,7 +254,7 @@ def settle_clocks(shots, ball, body, timing, t, rounds=2):
 # ---- who is who ---------------------------------------------------------------------------------
 
 def load_people(shots):
-    return {s.name: dict(np.load(Path(s.video).with_suffix(".people.npz"))) for s in shots}
+    return {s.name: video.read_arrays(Path(s.video).with_suffix(".people.npz")) for s in shots}
 
 
 def on_ground(P, uv, z=0.1):
@@ -412,10 +421,28 @@ def build(path, finder=None):
     return dict(shots=shots, timing=timing, t=t, ball=ball, Xb=Xb, views=views, Xs=Xs)
 
 
+def ball_acceleration(t, B, fps):
+    """(down, sideways) in m/s^2 of the steady curve closest to the ball's path."""
+    s = (t - t.mean()) / fps
+    bend = 2 * np.polyfit(s, B, 2)[0]
+    return -bend[2], np.linalg.norm(bend[:2])
+
+
+def print_acceleration(r):
+    """A path can fit every camera and still be impossible: badly timed replays bend it."""
+    seen = count_seen(r["ball"], r["timing"], r["t"], r["Xb"])[:, 0] > 1
+    if seen.sum() < 8:
+        return
+    down, side = ball_acceleration(r["t"][seen], r["Xb"][seen, 0], video.fps(r["shots"][0].video))
+    print(f"the ball's path curves at {down:.0f} m/s^2 down and {side:.0f} sideways (gravity alone is 9.8 and 0; arms can add to both)"
+          + ("\nWARNING: that is more than arms do; the timing is probably off" if max(abs(down), side) > 40 else ""))
+
+
 def main(path):
     r = build(path)
     folder = Path(path).parent
     sync.save_clocks(folder / "sync.json", r["timing"])
+    print_acceleration(r)
     out = dict(t=r["t"], ball=r["Xb"][:, 0], ball_seen=count_seen(r["ball"], r["timing"], r["t"], r["Xb"])[:, 0])
     for i, (v, X) in enumerate(zip(r["views"], r["Xs"])):
         out[f"p{i}"], out[f"seen{i}"] = X, count_seen(v, r["timing"], r["t"], X)

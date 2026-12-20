@@ -116,14 +116,18 @@ function start({ play, body, helmet, ballModel, stadium }) {
 
   // ---- time ----
   let at = 0, playing = false;
-  const last = n - 1, seconds = (k) => (play.t[0] + k * (play.t[1] - play.t[0]) - play.zero) / play.fps;
+  // the timeline runs from the ball carrier coming within 6 m of the pylon, where the views look, to the last sight of them
+  const { from, to: last, at: path } = people[0], hip = 3 * JOINTS.indexOf('pelvis'), hips = (k) => 3 * k * JOINTS.length + hip;
+  let first = from;
+  while (first < last - 1 && Math.hypot(path[hips(first)], path[hips(first) + 2]) > 6) first++;
+  const share = (k) => (k - first) / (last - first), seconds = (k) => (play.t[0] + k * (play.t[1] - play.t[0]) - play.zero) / play.fps;
   const spot = new THREE.Vector3(), points = new Float32Array(JOINTS.length * 3), old = new THREE.Vector3();
   const mixed = (a, stride, i, k, f) => a[k * stride + i] * (1 - f) + a[(k + 1) * stride + i] * f;
   const carrierAt = () => new THREE.Vector3().fromArray(points0(), 3 * JOINTS.indexOf('pelvis'));
-  const points0 = () => { const k = Math.min(last - 1, Math.floor(at)); for (let i = 0; i < points.length; i++) points[i] = mixed(people[0].at, points.length, i, k, at - k); return points; };
+  const points0 = () => { const k = Math.min(n - 2, Math.floor(at)); for (let i = 0; i < points.length; i++) points[i] = mixed(people[0].at, points.length, i, k, at - k); return points; };
 
   function show() {
-    const k = Math.min(last - 1, Math.floor(at)), f = at - k, near = Math.round(at), held = play.ballSeen[near] < 2;
+    const k = Math.min(n - 2, Math.floor(at)), f = at - k, near = Math.round(at), held = play.ballSeen[near] < 2;
     spot.copy(toScene(play.ball[k])).lerp(toScene(play.ball[k + 1]), f);
     people.forEach((p, q) => {
       for (let i = 0; i < points.length; i++) points[i] = mixed(p.at, points.length, i, k, f);
@@ -152,23 +156,23 @@ function start({ play, body, helmet, ballModel, stadium }) {
       if (old.lengthSq()) { const d = p.clone().sub(old); camera.position.add(d); controls.target.add(d); }
       old.copy(p);
     } else old.set(0, 0, 0);
-    $('time').value = at / last;
+    $('time').value = share(at);
     const s = seconds(at);
     $('clock').textContent = `${s < 0 ? '−' : '+'}${Math.abs(s).toFixed(2)} s`;
     $('time').setAttribute('aria-valuetext', $('clock').textContent);
   }
-  const seek = (k) => { at = THREE.MathUtils.clamp(k, 0, last); show(); };
+  const seek = (k) => { at = THREE.MathUtils.clamp(k, first, last); show(); };
   const setPlaying = (on) => {
-    if (on && at >= last) at = 0;
+    if (on && at >= last) at = first;
     playing = on;
     $('play').textContent = on ? '❚❚' : '▶';
     $('play').setAttribute('aria-label', on ? 'Pause' : 'Play');
   };
   $('play').onclick = () => setPlaying(!playing);
-  $('time').oninput = (e) => { setPlaying(false); seek(e.target.value * last); };
+  $('time').oninput = (e) => { setPlaying(false); seek(first + e.target.value * (last - first)); };
   for (const e of play.events) {
     const b = document.createElement('button'), k = (e.t - play.t[0]) / (play.t[1] - play.t[0]);
-    b.textContent = e.label; b.style.left = `${100 * k / last}%`;
+    b.textContent = e.label; b.style.left = `${100 * THREE.MathUtils.clamp(share(k), 0, 1)}%`;
     b.onclick = () => { setPlaying(false); seek(k); };
     $('marks').append(b);
   }
@@ -216,7 +220,7 @@ function start({ play, body, helmet, ballModel, stadium }) {
   };
   addEventListener('resize', resize);
   resize();
-  seek(Math.max(0, (play.zero - play.t[0]) / (play.t[1] - play.t[0])));
+  seek((play.zero - play.t[0]) / (play.t[1] - play.t[0]));
   setView('Broadcast', true);
   let before = performance.now();
   renderer.setAnimationLoop((now) => {

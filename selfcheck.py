@@ -5,7 +5,7 @@
 import json
 from pathlib import Path
 import numpy as np
-from replay4d import body, calib, call, corner, geom, sync, synthetic
+from replay4d import body, calib, call, corner, drawn, geom, people, split, sync, synthetic
 from replay4d.people import J, JOINTS
 
 cams = [geom.look_at(C, tgt, f) for _, C, tgt, f in synthetic.RIG]
@@ -23,7 +23,7 @@ rng = np.random.default_rng(1)
 noisy = [uv + rng.normal(0, 2, 2) for uv in uvs]
 _, rms_dlt = geom.triangulate(Ps, noisy, iters=0)
 _, rms_gn = geom.triangulate(Ps, noisy)
-assert rms_gn <= rms_dlt, (rms_gn, rms_dlt)
+assert rms_gn < rms_dlt - 1e-6, (rms_gn, rms_dlt)
 
 # 3. Calibration from noiseless field points recovers focal length and camera position exactly.
 land = geom.field_landmarks()
@@ -33,10 +33,17 @@ for (K, R, t) in cams:
     Ke, Re, te, rms = geom.calibrate(land[vis], geom.project(P, land[vis])[0])
     assert abs(Ke[0, 0] - K[0, 0]) < 1e-2 and np.linalg.norm(Re.T @ te - R.T @ t) < 1e-3, (Ke[0, 0], K[0, 0])
 
-# 4. Arc fit + touchdown recovers the true sub-frame contact time and spot from clean samples.
-t, Xs, _ = synthetic.throw(65.0, 0.05)
-tc, spot = synthetic.touchdown(*synthetic.fit_arc(t, Xs))
-assert abs(tc - synthetic.FLIGHT_T) < 1e-9 and np.allclose(spot, [65.0, 0.05], atol=1e-9), (tc, spot)
+# 4. A pass slowed by the air: the fit must find the drag, the sub-frame contact time and the spot from clean
+#    samples. Fitted as if there were no air it must miss, or the check proves nothing.
+for loss in synthetic.LOSSES:
+    t, Xs, V, k = synthetic.throw(65.0, 0.05, loss)
+    assert abs(1 - np.linalg.norm(V[-1, :2]) / np.linalg.norm(V[0, :2]) - loss) < 0.01, loss
+    tc, spot = synthetic.touchdown(*synthetic.fit_arc(t, Xs))
+    assert abs(tc - synthetic.FLIGHT_T) < 1e-6 and np.allclose(spot, [65.0, 0.05], atol=1e-5), (tc, spot)
+    _, spot = synthetic.touchdown(*synthetic.fit_arc(t, Xs, (0.0, 1e-9)))
+    assert abs(spot[1] - 0.05) > 0.05, spot
+guess = lambda y: [dict(spot=np.array([65, v])) for v in np.random.default_rng(0).normal(y, 0.014, 100)]
+assert [synthetic.verdict(guess(y))[0] for y in (0.05, 0.01, -0.01, -0.05)] == ["IN", "TOO CLOSE TO CALL", "TOO CLOSE TO CALL", "OUT"]
 
 # 5. Corner calibration from clicks (calib.py): a 640x360 broadcast-style camera over the pylon corner,
 #    clicks = pylon corners, yard marks at an unknown offset, and 2 clicks on each painted line.
@@ -89,7 +96,7 @@ assert np.linalg.norm(calib.center_of(cal) - [18, 133, 23]) < 20, calib.center_o
 def fake_shot(name, C, tgt, f, frames, ball_at):
     s = object.__new__(sync.Shot)
     K, R, t = geom.look_at(np.array(C, float), np.array(tgt, float), f, SIZE)
-    s.name, s.size = name, SIZE
+    s.name, s.size, s.blob = name, SIZE, False
     s.frames = s.cam_frames = np.asarray(frames, float)
     s.P = np.repeat(geom.P_of(K, R, t)[None], len(frames), 0)
     s.uv = geom.project(s.P[0], ball_at)[0]
@@ -137,6 +144,23 @@ times = np.arange(160, 180.5, body.STEP)
 X = body.solve(body.Views(shots, seen), timing, times, len(JOINTS), True)
 off = np.linalg.norm(X - runner(times), axis=2)
 assert np.median(off) < 0.03 and np.quantile(off, 0.95) < 0.08, (np.median(off), np.quantile(off, 0.95))
+for a, b in (("hip_l", "knee_l"), ("knee_r", "ankle_r"), ("shoulder_l", "elbow_l")):      # bones keep their length
+    assert np.ptp(np.linalg.norm(X[:, J[a]] - X[:, J[b]], axis=1)) < 0.03, (a, b)
+assert X[:, :, 2].min() > 0, X[:, :, 2].min()                                              # nobody sinks into the ground
+count = body.count_seen(body.Views(shots, seen), timing, times, X)
+assert count.max() == 3 and count[-1].max() < 3 and np.mean(count == 0) < 0.2, (count.max(), count[-1].max(), np.mean(count == 0))
+
+#    Legs and arms swapped by one camera for a while must be swapped back. Joints at the picture's edge count for nothing.
+mixed = {k: (f, uv.copy(), w.copy()) for k, (f, uv, w) in seen.items()}
+swap = [J[n[:-2] + {"l": "_r", "r": "_l"}[n[-1]]] if n[-2:] in ("_l", "_r") else J[n] for n in JOINTS]
+for part in mixed["a"][1:]:
+    part[5:12] = part[5:12][:, swap]
+body.unswap(body.Views(shots, mixed), timing, times, X)
+assert np.mean(np.abs(mixed["a"][1] - seen["a"][1]) > 1e-9) < 0.1
+kp = np.full((1, 26, 2), 100.0)
+kp[0, J["toe_l"]] = 100, 358
+trust = body.weights(kp, np.ones((1, 26)), SIZE)[0]
+assert trust[J["toe_l"]] == 0 and trust.sum() == 25, trust
 
 #    Told only a steady speed for the replay that speeds up, the clock fit must find the change of speed.
 others = body.solve(body.Views([shots[0], shots[2]], seen), timing, times, len(JOINTS), True)
@@ -150,8 +174,36 @@ for q in shots:
     f, uv, w = seen[q.name]
     uv[:, J["toe_r"]] = geom.project(q.P[0], still[None])[0] + rng.normal(0, 1, (len(f), 2))
     uv[::9, J["toe_r"]] += 60
+    uv[:, J["small_toe_r"]] = geom.project(q.P[0], still[None] - [0, 0.04, 0])[0] + rng.normal(0, 1, (len(f), 2))
+    w[:, [J["toe_r"], J["small_toe_r"]]] = 1
 spot = call.planted(body.Views(shots, seen), timing, times, J["toe_r"], 162, 170, 0.03)
 assert np.linalg.norm(spot - still[:2]) < 0.015, spot
+
+#    The last step is the last foot to stand still, measured at the shoe's outer edge, not a foot that skims the grass.
+step = np.tile(pose + [0, 1, 1.0], (len(times), 1, 1))
+slide = np.maximum(times - 170, 0)[:, None] * [0.1, 0, 0]
+step[:, J["toe_r"]], step[:, J["small_toe_r"]] = still + slide, still - [0, 0.04, 0] + slide
+step[(times == 172.5) | (times == 173)] = step[times == 172][0]                                 # a flicker of noise is no step
+when, which, edge = call.last_step(times, step, 178, body.Views(shots, seen), timing)
+assert which == "toe_r" and 169 <= when <= 171 and abs(edge - 0.06) < 0.02, (when, which, edge)
+
+#    Disturbed rebuilds: the named camera really is left out, and sight lines and clocks move by about what is claimed.
+play = dict(shots=shots, timing=timing, t=times, Xb=X[:, :1], Xs=[X], views=[body.Views(shots, seen)],
+            ball=body.Views(shots, {k: (f, uv[:, :1], w[:, :1]) for k, (f, uv, w) in seen.items()}))
+solve, fed = body.solve, []
+body.solve = lambda views, clocks, t, n, skeleton, **_: (fed.append((views.seen, clocks)), np.zeros((len(t), n, 3)))[1]
+try:
+    call.disturbed(play, without="b")
+    assert all(set(v) == {"a", "c"} for v, _ in fed), [set(v) for v, _ in fed]
+    fed.clear()
+    for k in range(40):
+        call.disturbed(play, seed=k)
+finally:
+    body.solve = solve
+late = [c["b"].live(100) - timing["b"].live(100) for _, c in fed]
+meters = np.linalg.norm(np.array(shots[0].P[0] @ [0, 0, 0.5, 1])[2]) / 5000                   # one pixel of camera a, near the pylon
+moved = [np.mean(v["a"][1] - seen["a"][1]) * meters for v, _ in fed[1::2]]
+assert 0.1 < np.std(late) < 0.2 and 0.012 < np.std(moved) < 0.035, (np.std(late), np.std(moved))
 
 # 8. The call (call.py): a ball that reaches the pylon at 170, hands that land out of bounds before or after.
 B = np.c_[0.085 + 0.1 * (170 - times), np.full(len(times), 0.3), np.full(len(times), 0.6)]
@@ -172,6 +224,56 @@ assert call.decide(runs(174, 172, 0.1))["verdict"] == "no touchdown"
 assert call.decide(runs(170, 172, 0.1) + runs(170, 172, -0.1))["verdict"] == "undetermined"
 assert call.decide(runs(170, 169.5, 0.1))["verdict"] == "undetermined"         # inside the hand's own range
 assert call.decide(runs(170, 172, 0.1) + [None] * 2)["verdict"] == "undetermined"       # failed rebuilds count against a call
+assert call.decide(runs(170, 172, 0.1) * 2 + [None] * 2)["verdict"] == "undetermined"   # 20 of 22 is not enough
+assert call.NOISE_RUNS >= 16
 
-print("selfcheck OK: triangulation, refinement, calibration, arc fit and touchdown, corner calibration "
-      "from clicks, replay sync, bodies, the call")
+#    Following people: which way a body points, and one bad frame must not cost a player their track.
+lying = np.zeros((26, 2))
+lying[J["neck"]] = 10, 0
+assert abs(people.body_angle(lying) - np.pi / 2) < 1e-9
+
+
+class OnePerson:
+    """A stand-in for the two networks: one upright person walking right, unreadable in frame 5."""
+    at = lambda self, f: (pose @ [[0, 0], [-60, 0], [0, -60]]) + [200 + 4 * f, 250]
+
+    def boxes(self, f):
+        return np.array([[*self.at(f).min(0), *self.at(f).max(0), 0.9]])
+
+    def pose(self, f, center, half, angle):
+        good = f != 5 and np.linalg.norm(self.at(f).mean(0) - center) < 40 and abs(angle) < 0.5
+        return self.at(f), np.full(26, 0.9 if good else 0.1)
+
+
+rows = people.follow(OnePerson(), range(12))
+assert {r[1] for r in rows} == {0} and {r[0] for r in rows} >= set(range(12)) - {5}, [(r[0], r[1]) for r in rows]
+
+# 9. The footage steps on footage: a drawn play goes through split, calib, track, ball and sync, seen in a mirror so
+#    that the corner must be recognized too. The answers must be near what is known to be there.
+r = drawn.run(1)
+assert abs(r["frames"]) < 0.3 and np.abs(r["off"]).max() < 3, r      # live frames; cm
+assert r["camera_px"] < 3 and r["rate"] < 3 and r["offset"] < 6, r   # px; %; cm
+
+#    With perfect marks, snapping to the paint must not move a camera off them by more than its own precision.
+#    It once did, by 4 px, because paint leaving the picture counted as a miss.
+drawn.MARK_PX = 0
+assert drawn.snap_error(4) < 2.5, drawn.snap_error(4)
+
+#    Unreadable input is refused in words.
+for bad in (lambda: split.main("no-such-clip.mp4"), lambda: calib.main(["no-such.json"]), lambda: sync.load("no-such.json"),
+            lambda: calib.read_marks({"no such mark": [[1, 2]]})):
+    try:
+        bad()
+    except SystemExit as e:
+        assert "no" in str(e)
+    else:
+        raise AssertionError("bad input was accepted")
+assert not Path("no-such-clip").exists()
+
+# 10. A ball in free fall must show gravity and nothing else.
+t = np.arange(0, 12, 0.5)
+fall = np.c_[3 * t / 30, 0 * t, 2 - 9.81 / 2 * (t / 30) ** 2]
+assert np.allclose(body.ball_acceleration(t, fall, 30), (9.81, 0), atol=1e-6)
+
+print("selfcheck OK: triangulation, refinement, calibration, a pass slowed by air, corner calibration from marks, "
+      "replay sync, bodies, disturbed rebuilds, the call, following a player, and a drawn play through shot cutting, cameras and ball")
