@@ -1,0 +1,20 @@
+# Footage is not ours to share: no clips, frames, crops or anything rendered from them.
+footage/
+*.mp4
+*.mov
+*.mkv
+*.jpg
+*.jpeg
+*.png
+*.npz
+*.npy
+*.clicks.json
+*.calib.json
+*.sync.json
+!demo/demo.mp4
+!demo/still.png
+
+.venv/
+__pycache__/
+*.pyc
+.DS_Store

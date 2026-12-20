@@ -1,0 +1,63 @@
+"""Known geometry around a goal-line pylon, for calibrating real broadcast frames.
+
+Corner frame (metres): origin where the goal line's field-side edge (= the goal-line plane) meets
+the sideline's inner edge. x runs downfield away from the end zone (end zone is x < 0), y runs from
+the sideline into the field (out of bounds is y < 0), z up. The two sideline corners are mirror
+images, so calibration also tries y -> -y and keeps whichever fits (calib.py).
+
+Three kinds of mark:
+  pt   exact 3D point (pylon corners)
+  gpt  yard-mark end: x and 2 ft length are certain, but the gap from the sideline to the marks
+       is not (old rulebooks say 8 in; footage looks bigger), so y = GAP + offset with GAP solved for
+  line any clicks along a straight painted edge; only "lies on this line" is used
+
+Sources: the league rulebook (goal line 8 in wide, other lines and yard marks 4 in x 2 ft, pylons at the
+inside corners of goal line x sideline, 4 x 4 x 18 in).
+shortcut: pylon footprint assumed flush with the goal-line plane and the sideline edge (+/- a few cm).
+"""
+import numpy as np
+
+IN = 0.0254
+YD = 0.9144
+GL_W = 8 * IN                 # goal line width (it lies in the end zone: x in [-GL_W, 0])
+PYLON, PYLON_H = 4 * IN, 18 * IN
+GAP0, MARK_LEN = 8 * IN, 24 * IN   # starting guess for the sideline->mark gap; mark length
+BORDER = 6 * 12 * IN          # white border outside the sideline (drawing only)
+
+
+def line(x0, y0, x1, y1):
+    return np.array([[x0, y0, 0.0], [x1, y1, 0.0]])
+
+
+def landmarks():
+    """Ordered (name, kind, data). Click order in click.py follows this list."""
+    L = [("sideline inner edge", "line", line(0, 0, 1, 0)),
+         ("goal line FRONT (field-side) edge", "line", line(0, 0, 0, 1)),
+         ("goal line BACK edge", "line", line(-GL_W, 0, -GL_W, 1))]
+    for zn, z in (("top", PYLON_H), ("bottom", 0)):
+        for xn, x in (("field side", 0), ("end-zone side", -PYLON)):
+            for yn, y in (("inbounds", 0), ("outside", -PYLON)):
+                L.append((f"pylon {zn}: {xn}, {yn} corner", "pt", np.array([x, y, z])))
+    for k in (1, 2, 3, 4):
+        L.append((f"{k}-yd mark: sideline end", "gpt", np.array([k * YD, 0, 0])))
+        L.append((f"{k}-yd mark: field end", "gpt", np.array([k * YD, MARK_LEN, 0])))
+    for k in (5, 10):
+        L.append((f"{k}-yd line (centre)", "line", line(k * YD, 0, k * YD, 1)))
+    L.append(("end line FRONT edge", "line", line(-10 * YD, 0, -10 * YD, 1)))
+    return L
+
+
+def segments(gap=GAP0):
+    """3D line segments to draw as an overlay / map (pairs of points)."""
+    S = [((-11 * YD, 0, 0), (11 * YD, 0, 0)),               # sideline inner edge
+         ((-11 * YD, -BORDER, 0), (11 * YD, -BORDER, 0)),   # border outer edge (nominal)
+         ((0, -BORDER, 0), (0, 8 * YD, 0)), ((-GL_W, -BORDER, 0), (-GL_W, 8 * YD, 0)),   # goal line
+         ((-10 * YD, -BORDER, 0), (-10 * YD, 8 * YD, 0))]    # end line
+    for k in range(1, 11):
+        far = 8 * YD if k % 5 == 0 else gap + MARK_LEN
+        S.append(((k * YD, gap, 0), (k * YD, far, 0)))
+    x0, x1, y0, y1 = -PYLON, 0, -PYLON, 0                   # pylon box edges
+    for z in (0, PYLON_H):
+        S += [((x0, y0, z), (x1, y0, z)), ((x1, y0, z), (x1, y1, z)), ((x1, y1, z), (x0, y1, z)), ((x0, y1, z), (x0, y0, z))]
+    S += [((x, y, 0), (x, y, PYLON_H)) for x in (x0, x1) for y in (y0, y1)]
+    return np.array(S, float)
