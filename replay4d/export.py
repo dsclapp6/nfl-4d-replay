@@ -1,4 +1,4 @@
-"""Write what the 3D viewer shows: web/plays/<name>.json.
+"""Write what the 3D replay page shows: web/plays/<name>.json.
 
     python -m replay4d.export footage/my-play/play.json
 
@@ -53,13 +53,31 @@ def explain(c, fps):
                        f"{first}, between {-lo:.0f} ms before and {hi:.0f} ms after the ball got there.")
     elif not e["out"]:
         reasons.append("Nothing of the carrier lands out of bounds while the cameras can see it.")
-    return dict(title=TITLES[c["verdict"]], confidence=confidence, reasons=reasons,
+    return dict(title=TITLES[c["verdict"]], confidence=confidence, reasons=reasons, margin=margin(c, e, s, fps),
                 limits="This covers only the part of the run the cameras saw: the ball, every step in view and the first "
                        "out-of-bounds touch. It does not judge whether the ball was held firmly, or any foul.")
 
 
+def margin(c, e, s, fps):
+    """The few words shown beside the big call: how close it was."""
+    foot = e["step"] and (s["foot"] or [e["step"][2]] * 2)
+    ms = e["out"] and s["margin"] and [1000 * x / fps for x in s["margin"]]
+    who = e["out"] and part(e["out"][2]).capitalize()
+    if c["verdict"] == "touchdown":
+        return f"Foot at least {100 * foot[0]:.0f} cm inside"
+    if foot and foot[1] < 0:
+        return f"Foot at least {-100 * foot[1]:.0f} cm out"
+    if c["verdict"] == "no touchdown":
+        return f"{who} down {-ms[1]:.0f} ms before the ball" if ms and ms[1] < 0 else ""
+    if foot and foot[0] <= 0:
+        return f"Foot between {-100 * foot[0]:.0f} cm out and {100 * foot[1]:.0f} cm in"
+    if ms and ms[0] <= 0 <= ms[1]:
+        return f"{who} between {-ms[0]:.0f} ms before and {ms[1]:.0f} ms after the ball"
+    return "A step was hidden" if c["in_doubt"] else ""
+
+
 def describe(r, c, ball_seen, seens, fps):
-    """The play as the viewer wants it. ball_seen, seens: how many cameras saw the ball and each person's joints."""
+    """The play as the replay page wants it. ball_seen, seens: how many cameras saw the ball and each person's joints."""
     t, B = r["t"], r["Xb"][:, 0]
     e = c.get("main") or {}
     zero = e["ball"][0] if e else float(t[len(t) // 2])

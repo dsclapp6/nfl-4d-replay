@@ -4,7 +4,7 @@ Rebuilds a football play in 3D, over time, from the replay angles a TV broadcast
 
 [![A rebuilt player dives at the pylon, seen from a viewpoint no camera had](demo/demo.webp)](demo/demo.mp4)
 
-You are looking at a **real dive at the pylon**, rebuilt from four broadcast angles and shown from a camera that never existed. Click it for the full 26-second video. Every position and pose is measured from the footage. The player models, stadium and colors are stand-ins. Amber stripes mark any body part that fewer than two cameras saw, so its position is partly a guess.
+You are looking at a **real dive at the pylon**, rebuilt from four broadcast angles and shown from a camera that never existed. Click it for the full 20-second video. Every position and pose is measured from the footage. The player models, stadium and colors are stand-ins. Body parts in faded grey were seen by fewer than two cameras, so their position is partly a guess.
 
 The full method has rebuilt **one real play**, and there is no surveyed answer to compare it with. The footage isn't mine to share, so only the measured positions are included here. On this play the program says **undetermined**: the ball reached the pylon before the player touched out of bounds in all 64 rebuilds, but the step nearest the sideline landed too close to it to be sure.
 
@@ -30,7 +30,7 @@ cd nfl-4d-replay
 python3 -m replay4d.build
 ```
 
-Drag to orbit, scroll to zoom, and scrub the timeline. You can fade each player, show the goal-line and sideline planes, and see where the real cameras stood. Space plays, the arrow keys step, and 1 to 6 switch views.
+The replay plays once at real speed, freezes as the ball meets the pylon and swings round it. Then drag to orbit, ctrl-scroll or press + and - to zoom, and scrub time with the bar at the bottom. Space plays and the arrow keys turn the view.
 
 For everything else, install the libraries first: `python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt`
 
@@ -97,7 +97,7 @@ In three of the undetermined dives, a hand lands out of bounds a moment before t
 |---|---|
 | Do the cameras agree on the ball? | Sight lines miss each other by 1 to 2.5 cm |
 | Do they agree on the ball carrier's joints? | Typically within 3 to 5 cm; 8 cm for the low camera at the far end |
-| How much of the ball carrier did two or more cameras see? | 49% of joint positions. The rest are striped in the viewer |
+| How much of the ball carrier did two or more cameras see? | 49% of joint positions. The rest are shown in faded grey |
 | Did the ball reach the pylon before anything landed out? | Yes in 64 of 64 rebuilds, by 76 to 113 ms |
 | Was the step nearest the sideline inside it? | In 58 of 64 rebuilds, from 9 cm out to 26 cm in |
 | A real play with a surveyed answer | **Not tested** |
@@ -118,7 +118,7 @@ Four camera angles of one dive wouldn't line up, by as much as 40 cm, and the re
 
 ## Credits
 
-**Built here:** finding the cameras, following them, lining up the clocks, the 3D solver, the call and the viewer.
+**Built here:** finding the cameras, following them, lining up the clocks, the 3D solver, the call and the replay page.
 
 **Built on:** [RTMPose and YOLOX](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose) to find people and joints, [three.js](https://threejs.org) to draw, [MakeHuman](https://github.com/makehumancommunity/makehuman) for the player figure, three CC BY models from Poly Pizza, and NumPy, SciPy, OpenCV, ONNX Runtime and Matplotlib. [CREDITS.md](CREDITS.md) lists every author and license.
 

@@ -255,6 +255,11 @@ for e, why in (stepping(162, 163), "for a moment"), (stepping(162, 165, 161.5), 
     assert e["step"][1] == "toe_r" and e["step"][2] > 0 and any(why in d for d in e["doubts"]), e
     assert call.decide([e] * 20)["verdict"] == "undetermined"
 assert not stepping(162, 163, skim=-0.05)["doubts"]                                          # a foot skimming over the line
+from replay4d.export import margin                                                           # the words beside the big call
+m = dict(step=(0, "toe_r", 0.1), out=(0, 0, "wrist_l"))
+assert margin(dict(verdict="touchdown", in_doubt=0), m, dict(foot=[0.05, 0.2], margin=None), 30) == "Foot at least 5 cm inside"
+assert margin(dict(verdict="undetermined", in_doubt=0), m, dict(foot=[-0.09, 0.26], margin=None), 30) == "Foot between 9 cm out and 26 cm in"
+assert margin(dict(verdict="no touchdown", in_doubt=0), m, dict(foot=[0.1, 0.2], margin=[-3, -1.5]), 30) == "Left hand down 50 ms before the ball"
 
 #    Disturbed rebuilds: the named camera really is left out, and sight lines and clocks move by about what is claimed.
 play = dict(shots=shots, timing=timing, t=times, Xb=X[:, :1], Xs=[X], views=[body.Views(shots, seen)],

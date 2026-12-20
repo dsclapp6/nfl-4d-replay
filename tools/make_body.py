@@ -1,4 +1,4 @@
-"""Make web/assets/body.json, the player figure the viewer poses. Only needed to change the figure.
+"""Make web/assets/body.json, the player figure the replay page poses. Only needed to change the figure.
 
     python tools/make_body.py <folder for the downloads>
 
