@@ -1,54 +1,64 @@
-"""Film the viewer: demo/demo.mp4, demo/demo.webp and demo/still.jpg.
+"""Film the opening page: demo/demo.mp4, demo/demo.webp and demo/still.jpg.
 
     pip install -r requirements-demo.txt
     python tools/record_demo.py            then leave the browser tab it opens in front
 
-The tab renders every frame of the camera moves below and sends it back here, so the video shows exactly what
-the viewer shows and nothing else.
+The tab draws every frame of the opening and of the two screens below it and sends them back here, so the video
+shows what the page shows.
 """
 import base64
 import http.server
 import io
-import json
 import subprocess
 import threading
 import webbrowser
 from pathlib import Path
 import imageio_ffmpeg
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 SIZE, FPS = (1280, 720), 30
-# Each move: caption, seconds, live frames from the key moment (start, end), camera (eye, target) at start and end.
-MOVES = [
-    ("A real dive at the pylon, rebuilt in 3D from broadcast replays. Stripes: estimated", 5, (-24, 10), ((5.6, 2.4, -6.6), (1.6, 0.7, 0)), ((2.0, 1.4, -4.2), (0.5, 0.5, 0))),
-    ("The same moment from a camera that never existed", 6, (-12, 8), ((-4.6, 1.5, 1.4), (0.8, 0.6, 0)), ((-2.2, 0.75, 1.5), (0.3, 0.45, 0))),
-    ("Time stopped as the ball reaches the pylon", 6, (0, 0), ((-2.2, 0.75, 1.5), (0.3, 0.45, 0)), ((1.2, 1.5, -3.6), (0.5, 0.5, 0))),
-    ("Measured joints: green from two or more cameras, amber estimated", 5, (-20, 8), ((3.4, 2.0, -4.6), (1.0, 0.7, 0)), ((1.4, 1.4, -4.2), (0.4, 0.5, 0))),
-    ("{call}", 4, (8, 14), ((1.4, 1.4, -4.2), (0.4, 0.5, 0)), ((0.0, 2.5, -3.2), (0.3, 0.3, 0))),
-]
-SKELETON, STILL, LOOP = 3, (1, 0.62), (1, 2)      # moves: shows joints; the still (move, how far in); the short loop
-PAGE = """<style>body > :not(canvas) { display: none !important } canvas { width: %dpx !important; height: %dpx !important; position: static !important }</style>
-<script type="module">
-const moves = %s, W = %d, H = %d, FPS = %d;
-while (!window.replay) await new Promise((r) => setTimeout(r, 100));
-const { seek, camera, scene, play, renderer } = replay;
-renderer.setAnimationLoop(null); renderer.setPixelRatio(1); renderer.setSize(W, H, false);
-camera.fov = 42; camera.aspect = W / H; camera.updateProjectionMatrix();
-const skeleton = document.getElementById('skeleton'), key = (play.zero - play.t[0]) / (play.t[1] - play.t[0]);
-let n = 0;
-for (const [i, [, seconds, time, a, b]] of moves.entries()) {
-  if (skeleton.checked !== (i === %d)) skeleton.click();
-  if (i === %d) document.querySelector('#people input').value = 0.35; else document.querySelector('#people input').value = 1;
-  document.querySelector('#people input').dispatchEvent(new Event('input'));
-  for (let k = 0; k < seconds * FPS; k++) {
-    const u = k / (seconds * FPS - 1), e = u * u * (3 - 2 * u), mix = (p, q) => p.map((v, j) => v + (q[j] - v) * e);
-    seek(key + (time[0] + (time[1] - time[0]) * u) / (play.t[1] - play.t[0]));
-    camera.position.set(...mix(a[0], b[0])); camera.lookAt(...mix(a[1], b[1]));
-    renderer.render(scene, camera);
-    const r = await fetch('/frame/' + i + '/' + k, { method: 'POST', body: renderer.domElement.toDataURL('image/jpeg', 0.95) });
-    if (!r.ok) throw new Error('stopped');
+LOOP, STILL = (0.6, 8.6), 4.2                     # seconds of the video: the short loop, and the still
+PAGE = """<script type="module">
+const [W, H] = %s, FPS = %d;
+while (document.body.dataset.act === 'load') await new Promise((r) => setTimeout(r, 100));
+await document.fonts.load('800 99px "Big Shoulders"');
+const { renderer, camera, controls, open, direct, draw, chapter, play } = replay, $ = (q) => document.querySelector(q);
+Object.defineProperties(window, { innerWidth: { value: W }, innerHeight: { value: H } });
+renderer.setAnimationLoop(null); renderer.setPixelRatio(1); replay.resize();
+const page = Object.assign(document.createElement('canvas'), { width: W, height: H }), g = page.getContext('2d');
+let k = 0;
+async function shoot(lines, small) {
+  camera.lookAt(controls.target); camera.updateMatrixWorld();
+  draw();
+  g.drawImage(renderer.domElement, 0, 0, W, H);
+  if (lines.length) {
+    const dim = g.createLinearGradient(0, 0, .55 * W, 0); dim.addColorStop(0, 'rgb(8 7 6 / .72)'); dim.addColorStop(1, 'rgb(8 7 6 / 0)');
+    g.fillStyle = dim; g.fillRect(0, 0, W, H);
+  }
+  g.fillStyle = '#f4f0ea'; g.font = '800 118px "Big Shoulders"';
+  lines.forEach((t, i) => g.fillText(t.toUpperCase(), 64, 150 + 102 * i));
+  if (small) { g.font = '600 32px "Sofia Sans"'; g.fillText(small, 66, 166 + 102 * lines.length - 60); }
+  const r = await fetch('/frame/0/' + k++, { method: 'POST', body: page.toDataURL('image/jpeg', .95) });
+  if (!r.ok) throw new Error('stopped');
+}
+open();
+for (let held = 0; held < 3 * FPS;) {                          // the opening, and three seconds on the call
+  direct(1 / FPS);
+  const act = document.body.dataset.act, call = act === 'call';
+  await shoot({ run: [], stop: ['Stop time.'], walk: ['Stop time.', 'Walk', 'around it.'], call: [$('#verdict').textContent] }[act], call ? $('#margin').textContent : '');
+  held += call;
+}
+for (const n of [1, 2]) {                                       // the two screens below it
+  chapter(n); replay.land();
+  const words = $(['#sight h2', '#measure h2'][n - 1]).textContent.split(' '), lines = [''];
+  for (const w of words) { if ((lines.at(-1) + w).length > 11) lines.push(''); lines[lines.length - 1] += w + ' '; }
+  for (let i = 0; i < 4 * FPS; i++) {
+    const u = i / (4 * FPS);
+    if (n === 2) { $('#wipe').value = .42 + .5 * (.5 - .5 * Math.cos(2 * Math.PI * u)); $('#wipe').dispatchEvent(new Event('input')); }
+    else camera.position.sub(controls.target).applyAxisAngle(camera.up, .3 / (4 * FPS)).add(controls.target);
+    await shoot(lines);
   }
 }
 await fetch('/done', { method: 'POST' });
@@ -56,18 +66,8 @@ document.body.textContent = 'Recorded. You can close this tab.';
 </script>"""
 
 
-def caption(img, text):
-    draw = ImageDraw.Draw(img, "RGBA")
-    font = ImageFont.load_default(30)
-    box = draw.textbbox((0, 0), text, font=font)
-    x, y = 40, SIZE[1] - 74
-    draw.rectangle((x - 16, y - 12, x + box[2] + 16, y + box[3] + 12), fill=(13, 18, 16, 215))
-    draw.text((x, y), text, font=font, fill=(242, 244, 243, 255))
-    return img
-
-
 def film(page):
-    """Open the viewer with `page` added to it and collect the JPEGs it posts to /frame/<i>/<k>: {(i, k): bytes}."""
+    """Open the page with `page` added to it and collect the JPEGs it posts to /frame/<i>/<k>: {(i, k): bytes}."""
     frames, done = {}, threading.Event()
 
     class Handler(http.server.SimpleHTTPRequestHandler):
@@ -80,7 +80,7 @@ def film(page):
         def do_GET(self):
             if self.path != "/":
                 return super().do_GET()
-            html = (ROOT / "web" / "viewer.html").read_text().replace("</body>", page + "</body>")
+            html = (ROOT / "web" / "index.html").read_text().replace("</body>", page + "</body>")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
@@ -107,22 +107,20 @@ def film(page):
 
 
 def main():
-    frames = film(PAGE % (*SIZE, json.dumps(MOVES), *SIZE, FPS, SKELETON, SKELETON))
-    call = json.loads((ROOT / "web/plays/pylon-dive-play-a.json").read_text())["call"]["title"]
+    images = [Image.open(io.BytesIO(v)).convert("RGB") for v in film(PAGE % (list(SIZE), FPS)).values()]
     out = ROOT / "demo"
     out.mkdir(exist_ok=True)
-    images = {k: Image.open(io.BytesIO(v)).convert("RGB") for k, v in frames.items()}
-    assert len(images) == sum(m[1] * FPS for m in MOVES)
     ff = subprocess.Popen([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % SIZE,
                            "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-threads", "4", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
                            str(out / "demo.mp4")], stdin=subprocess.PIPE)
-    for (move, _), img in images.items():
-        ff.stdin.write(np.asarray(caption(img.copy(), MOVES[move][0].format(call=f"The call: {call.lower()}"))).tobytes())
+    for img in images:
+        ff.stdin.write(np.asarray(img).tobytes())
     ff.stdin.close()
     assert ff.wait() == 0
-    loop = [img.resize((800, 450), Image.LANCZOS) for (move, k), img in images.items() if move in LOOP and k % 2 == 0]
+    loop = [img.resize((800, 450), Image.LANCZOS) for img in images[int(LOOP[0] * FPS):int(LOOP[1] * FPS):2]]
     loop[0].save(out / "demo.webp", save_all=True, append_images=loop[1:], duration=2000 // FPS, loop=0, quality=62, method=4)
-    images[STILL[0], int(STILL[1] * MOVES[STILL[0]][1] * FPS)].save(out / "still.jpg", quality=90)
+    images[int(STILL * FPS)].save(out / "still.jpg", quality=90)
+    images[int(STILL * FPS)].save(ROOT / "web" / "still.jpg", quality=85)
     for f in ("demo.mp4", "demo.webp", "still.jpg"):
         print(f"{f}: {(out / f).stat().st_size / 1e6:.1f} MB")
 

@@ -1,4 +1,4 @@
-"""Make the website's sample clips: the included replay, filmed in the 3D viewer by two pretend cameras.
+"""Make the website's sample clips: the included replay, filmed on the 3D field by two pretend cameras.
 
     python tools/record_sample.py            then leave the browser tab it opens in front
 
@@ -36,7 +36,7 @@ window.fetch = async (url, o) => {
 <script type="module">
 while (!window.replay) await new Promise((r) => setTimeout(r, 100));
 const { seek, camera, scene, play, renderer } = replay, [W, H] = %s;
-for (const id of ['goal-plane', 'trail']) document.getElementById(id).click();
+replay.take(); camera.clearViewOffset(); scene.children.find((o) => o.known).visible = false;       // no ball path in the picture
 renderer.setAnimationLoop(null); renderer.setPixelRatio(1); renderer.setSize(W, H, false);
 for (const [i, c] of %s.entries()) {
   camera.fov = 360 / Math.PI * Math.atan(H / 2 / c.f); camera.aspect = W / H; camera.updateProjectionMatrix();
