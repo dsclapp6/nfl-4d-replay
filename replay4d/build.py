@@ -59,7 +59,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 
 def view(name):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=WEB))
-    url = f"http://127.0.0.1:{server.server_port}/?play={name}"
+    url = f"http://127.0.0.1:{server.server_port}/viewer.html?play={name}"
     print(f"\n{url}\nCtrl+C to stop", flush=True)
     threading.Timer(0.5, webbrowser.open, [url]).start()
     try:

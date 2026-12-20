@@ -66,7 +66,8 @@ def caption(img, text):
     return img
 
 
-def main():
+def film(page):
+    """Open the viewer with `page` added to it and collect the JPEGs it posts to /frame/<i>/<k>: {(i, k): bytes}."""
     frames, done = {}, threading.Event()
 
     class Handler(http.server.SimpleHTTPRequestHandler):
@@ -79,11 +80,11 @@ def main():
         def do_GET(self):
             if self.path != "/":
                 return super().do_GET()
-            page = (ROOT / "web" / "index.html").read_text().replace("</body>", PAGE % (*SIZE, json.dumps(MOVES), *SIZE, FPS, SKELETON, SKELETON) + "</body>")
+            html = (ROOT / "web" / "viewer.html").read_text().replace("</body>", page + "</body>")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
-            self.wfile.write(page.encode())
+            self.wfile.write(html.encode())
 
         def do_POST(self):
             data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
@@ -101,10 +102,16 @@ def main():
     webbrowser.open(url)
     done.wait()
 
+    server.shutdown()
+    return dict(sorted(frames.items()))
+
+
+def main():
+    frames = film(PAGE % (*SIZE, json.dumps(MOVES), *SIZE, FPS, SKELETON, SKELETON))
     call = json.loads((ROOT / "web/plays/pylon-dive-play-a.json").read_text())["call"]["title"]
     out = ROOT / "demo"
     out.mkdir(exist_ok=True)
-    images = {k: Image.open(io.BytesIO(v)).convert("RGB") for k, v in sorted(frames.items())}
+    images = {k: Image.open(io.BytesIO(v)).convert("RGB") for k, v in frames.items()}
     assert len(images) == sum(m[1] * FPS for m in MOVES)
     ff = subprocess.Popen([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % SIZE,
                            "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-threads", "4", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart",

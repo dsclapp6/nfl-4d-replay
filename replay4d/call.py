@@ -124,8 +124,7 @@ def events(t, B, known, X, views, timing, height=TOE_HEIGHT):
 
 def disturbed(r, seed=None, without=None):
     """The same play rebuilt without one camera, or with every input off by about as much as it could be."""
-    shots = [s for s in r["shots"] if s.name != without]
-    timing, rng = dict(r["timing"]), np.random.default_rng(seed)
+    shots, timing, rng = r["shots"], dict(r["timing"]), np.random.default_rng(seed)
     views = [body.Views(shots, {k: v for k, v in view.seen.items() if k != without}) for view in (r["ball"], r["views"][0])]
     if seed is not None:
         for s in shots:

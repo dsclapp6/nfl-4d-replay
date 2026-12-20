@@ -82,13 +82,25 @@ The first result was bad. Even with perfect marks, some cameras drifted by 3 to 
 
 ### The self-check that missed almost everything
 
-To test the tests, faults were planted in the code one at a time. The old self-check noticed 1 of 18, and a later version 5 of 25. It now also runs the drawn play, follows a pretend player and checks that the repeated rebuilds really are disturbed. Writing those checks turned up a crash: a rebuild where no camera saw the ball stopped the program instead of counting against the call.
+To test the tests, faults were planted in the code one at a time. The old self-check noticed 1 of 18, a later version 5 of 25, and the next 28 of 40. Each fault that slipped through then got a check of its own, and all 40 are now noticed. That says the checks cover these 40 mistakes, not every mistake. The self-check now also runs the drawn play, follows a pretend player and checks that the repeated rebuilds really are disturbed. Writing those checks turned up a crash: a rebuild where no camera saw the ball stopped the program instead of counting against the call.
 
 ### A step that wasn't one
 
 On pretend dives with a known answer, even clear touchdowns came out "undetermined". The doubt wasn't too large. In some rebuilds, the trailing foot seemed to pause for a sixtieth of a second while already in the air, and the program took that for the last step.
 
-A sprinter's foot stays down for 80 thousandths of a second or more, so anything under 50 no longer counts. No limit was loosened, and the clear touchdowns are now called.
+A sprinter's foot stays down for 80 thousandths of a second or more, so anything under 50 no longer counts. No limit was loosened, and the clear touchdowns are now called. Over 12 pretend dives the score is 9 right, none wrong and 3 undetermined. Those three are the hardest kind, where a hand lands out of bounds just before the ball arrives.
+
+### Putting it on a website
+
+The method is Python, and a web page can't normally run Python. Rewriting it would have meant two versions that slowly drift apart. So the page loads a Python that runs inside the browser, and uses the very same files. On the same frames, the two put the joints 0.3 cm apart.
+
+The first replays were nonsense: the player never moved. Every picture sent to the program was the first frame of the clip, because the test server couldn't jump to the middle of a video. The browser didn't complain. It showed the wrong frame. The page now checks that every jump landed where it should.
+
+Then it was far too slow whenever the page was in a background tab, at about a second per picture. Browsers slow down hidden pages on purpose, so that work moved to a helper that isn't slowed down.
+
+Firefox found another hole. It shows colors slightly differently, just enough that the cut between two angles of the same green field went unnoticed. A cut now also counts when the colors change a little less but the whole picture jumps.
+
+Real clips were humbling. Out of six single broadcast angles it had never seen, two worked. The other four stopped. In one, too little of the field was in view. In another, no hand could be found near the ball. Two pairs of angles both failed to agree well enough. The page says why it stopped instead of showing a replay it doesn't trust.
 
 ### Was it a touchdown? (still open)
 
@@ -114,6 +126,6 @@ That third row is why there are now 64 rebuilds. With 20, one lucky draw decides
 
 ## What's next
 
-- More plays, from different stadiums. One play can't show how often this works.
+- More plays, from different stadiums. Most clips still get turned away.
 - A play with a surveyed answer, to measure real accuracy rather than agreement between cameras.
 - Finding the field lines and the ball without any marking by hand.

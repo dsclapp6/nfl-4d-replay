@@ -42,7 +42,7 @@ FAULTS = [  # file, code, broken code, what it does
     ("body.py", "hit[max(0, k - 1):k + 2] |= (miss < 0.10) & (w > 0)", "hit[:] = True", "everything counted as seen"),
     ("people.py", "return np.arctan2(d[0], -d[1])", "return np.arctan2(d[0], d[1])", "player's crop turned the wrong way"),
     ("people.py", 'if t["bad"] < LOST', 'if t["bad"] < 1', "player dropped after one bad frame"),
-    ("call.py", 'shots = [s for s in r["shots"] if s.name != without]', 'shots = list(r["shots"])', "no camera ever left out"),
+    ("call.py", " if k != without", "", "no camera ever left out"),
     ("call.py", "CAMERA_OFF = 0.03", "CAMERA_OFF = 0.0", "cameras not disturbed"),
     ("call.py", "CLOCK_OFF = 0.15", "CLOCK_OFF = 0.0", "clocks not disturbed"),
     ("call.py", "NOISE_RUNS = 60", "NOISE_RUNS = 0", "no disturbed rebuilds"),
@@ -52,36 +52,40 @@ FAULTS = [  # file, code, broken code, what it does
     ("call.py", "AGREE = 0.95", "AGREE = 0.70", "a call on 70% of the rebuilds"),
     ("call.py", "BALL = np.array([0.085, 0.14])", "BALL = np.array([0.85, 1.4])", "ball ten times too big"),
     ("call.py", "n and good >= need", "n and good >= n / 2", "a call on half the rebuilds"),
-    ("call.py", "n, need = len(runs)", "n, need = len(held)", "failed rebuilds dropped from the count"),
+    ("call.py", "AGREE * len(runs)", "AGREE * len(held)", "failed rebuilds dropped from the count"),
     ("call.py", "rng.uniform(0, GLOVE)", "0", "glove and ball blob not counted as doubt"),
 ]
 
 
-def caught(fault):
-    file, code, broken, _ = fault
+def passes(file=None, code="", broken=""):
+    """Does the self-check pass on a copy of the program with this code broken? None if the code is no longer there."""
     with tempfile.TemporaryDirectory() as folder:
-        for part in ("replay4d", "web/assets", "selfcheck.py"):
+        for part in ("replay4d", "tools", "web/assets", "web/plays", "web/sample", "selfcheck.py"):
             copy = Path(folder) / part
             copy.parent.mkdir(exist_ok=True)
             shutil.copytree(ROOT / part, copy) if (ROOT / part).is_dir() else shutil.copy(ROOT / part, copy)
-        path = Path(folder) / "replay4d" / file
-        text = path.read_text()
-        if text.count(code) != 1:
-            return None
-        path.write_text(text.replace(code, broken))
-        return subprocess.run([sys.executable, "selfcheck.py"], cwd=folder, capture_output=True,
-                              env=dict(os.environ, OMP_NUM_THREADS="1")).returncode != 0
+        if file:
+            path = Path(folder) / "replay4d" / file
+            text = path.read_text()
+            if text.count(code) != 1:
+                return None
+            path.write_text(text.replace(code, broken))
+        run = lambda script: subprocess.run([sys.executable, script], cwd=folder, capture_output=True,
+                                            env=dict(os.environ, OMP_NUM_THREADS="1", PYTHONPATH=".")).returncode == 0
+        assert run("tools/pack_web.py")          # or every fault would be caught merely for differing from the website's copy
+        return run("selfcheck.py")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--jobs", type=int, default=1)
+    assert passes(), "the self-check fails before any fault is planted"
     with ThreadPoolExecutor(ap.parse_args().jobs) as pool:
         results = []
-        for fault, hit in zip(FAULTS, pool.map(caught, FAULTS)):
-            results.append(hit)
-            print(f"{'caught' if hit else 'OUT OF DATE' if hit is None else 'MISSED':12}{fault[0]:14}{fault[3]}", flush=True)
-    print(f"{sum(r is True for r in results)} of {len(results)} caught")
+        for fault, ok in zip(FAULTS, pool.map(lambda f: passes(*f[:3]), FAULTS)):
+            results.append(ok)
+            print(f"{'OUT OF DATE' if ok is None else 'MISSED' if ok else 'caught':12}{fault[0]:14}{fault[3]}", flush=True)
+    print(f"{sum(r is False for r in results)} of {len(results)} caught")
 
 
 if __name__ == "__main__":

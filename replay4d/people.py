@@ -45,13 +45,14 @@ def session(name, gpu):
 class Finder:
     def __init__(self, pose="rtmpose-x"):
         self.det, self.pose_net = session("yolox_m", False), session(pose, True)      # yolox fails on CoreML
+        self.side = self.det.get_inputs()[0].shape[2]
         self.h, self.w = self.pose_net.get_inputs()[0].shape[2:]
 
     def boxes(self, img):
         """[x0, y0, x1, y1, confidence] for every person."""
-        k = 640 / max(img.shape[:2])
+        k = self.side / max(img.shape[:2])
         small = cv2.resize(img, None, fx=k, fy=k)
-        pad = np.full((640, 640, 3), 114, np.uint8)
+        pad = np.full((self.side, self.side, 3), 114, np.uint8)
         pad[:small.shape[0], :small.shape[1]] = small
         dets, labels = self.det.run(None, {"input": pad.transpose(2, 0, 1)[None].astype(np.float32)})
         d = dets[0][labels[0] == 0]

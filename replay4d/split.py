@@ -5,7 +5,8 @@
 Writes footage/<name>/shot_NNN.mp4, shots.csv (frame ranges + times) and contact.jpg
 (first / middle / last frame of every shot) to eyeball which shots are the same play.
 
-A hard cut is a big jump in color histogram between neighbouring frames. Wipes and dissolves
+A hard cut is a big jump in color histogram between neighbouring frames, or a smaller one if the picture itself
+also jumps: two angles of one field share their colors. Wipes and dissolves
 change slowly, so we also compare each frame with the one GAP frames back; frames inside such a
 transition are blends of two cameras, useless for measurement, and are dropped.
 """
@@ -18,6 +19,9 @@ import numpy as np
 HARD, GAP, MIN_LEN = 0.4, 8, 15   # Bhattacharyya distance for a cut; gradual window; shortest shot kept (frames)
 
 
+JUMP = 30     # gray levels: mean change of the blurred picture that makes 3/4 of HARD enough
+
+
 def hist(f):
     h = cv2.calcHist([cv2.cvtColor(f, cv2.COLOR_BGR2HSV)], [0, 1], None, [32, 32], [0, 180, 0, 256])
     return cv2.normalize(h, h)
@@ -27,9 +31,15 @@ def dist(a, b):
     return cv2.compareHist(a, b, cv2.HISTCMP_BHATTACHARYYA)
 
 
-def find_shots(hs):
-    n = len(hs)
-    hard = [i for i in range(1, n) if dist(hs[i - 1], hs[i]) > HARD]
+def look(f):
+    """What find_shots needs of a frame: its colors, and a tiny blurred copy."""
+    return hist(f), cv2.GaussianBlur(cv2.resize(f, (64, 36), interpolation=cv2.INTER_AREA), (0, 0), 2).astype(np.float32)
+
+
+def find_shots(looks):
+    n, hs = len(looks), [h for h, _ in looks]
+    jump = [0] + [np.abs(a - b).mean() for (_, a), (_, b) in zip(looks, looks[1:])]
+    hard = [i for i in range(1, n) if dist(hs[i - 1], hs[i]) > HARD * (0.75 if jump[i] > JUMP else 1)]
     bad = np.zeros(n, bool)
     for i in range(GAP, n):
         # big change across the window but no hard cut inside it -> gradual transition
@@ -49,7 +59,7 @@ def main(path):
     fps = cap.get(cv2.CAP_PROP_FPS)
     hs = []
     while (ok := cap.read())[0]:
-        hs.append(hist(ok[1]))
+        hs.append(look(ok[1]))
     if not hs:
         raise SystemExit(f"cannot read any frames from {path}")
     shots = find_shots(hs)

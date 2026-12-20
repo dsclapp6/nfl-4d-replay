@@ -94,8 +94,9 @@ def solve_near(H, g):
     return solveh_banded(band, g, check_finite=False)
 
 
-def solve(views, timing, t, n, skeleton, rounds=12, sigma=0.035, X=None):
-    """Positions (len(t), n, 3) of n points. skeleton: use bones and different limits for trunk and limbs."""
+def solve(views, timing, t, n, skeleton, rounds=12, sigma=0.035, X=None, extra=None):
+    """Positions (len(t), n, 3) of n points. skeleton: use bones and different limits for trunk and limbs.
+    extra: (sparse E, e) adds the weighted equations E X = e."""
     T, dim = len(t), len(t) * n * 3
     obs = list(views.rows(timing, t))
     # acceleration limits in m / live frame^2 (a hand can reach about 100 m/s^2, a hip about 30)
@@ -122,6 +123,8 @@ def solve(views, timing, t, n, skeleton, rounds=12, sigma=0.035, X=None):
         W = np.repeat(weight.ravel(), 2)
         M = sp.diags(W) @ S
         H, g = M.T @ M + smooth.T @ smooth, M.T @ (W * b.ravel())
+        if extra:
+            H, g = H + extra[0].T @ extra[0], g + extra[0].T @ extra[1]
         if X is not None:
             rr, cc, vv, rhs, q = [], [], [], [], 0
             def add(idx, rows, target):                                                   # idx, rows (k, c), target (k,)
@@ -226,6 +229,8 @@ def align(s, pairs, clock, t, reach=8.0):
 
 def settle_clocks(shots, ball, body, timing, t, rounds=2):
     """Fit every replay's clock against the body and ball rebuilt from the other cameras, the least slowed first."""
+    if len(shots) < 3:
+        return timing                                # one other camera leaves depth open, and a clock would bend to fit that
     timing = dict(timing)
     slow = sorted((s for s in shots[1:] if s.name in body.seen), key=lambda s: timing[s.name].rate(s.frames.mean()))
     def fit(s, others):

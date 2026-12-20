@@ -5,7 +5,7 @@
 import json
 from pathlib import Path
 import numpy as np
-from replay4d import body, calib, call, corner, drawn, geom, people, split, sync, synthetic
+from replay4d import body, calib, call, corner, drawn, geom, people, split, sync, synthetic, track
 from replay4d.people import J, JOINTS
 
 cams = [geom.look_at(C, tgt, f) for _, C, tgt, f in synthetic.RIG]
@@ -32,6 +32,19 @@ for (K, R, t) in cams:
     vis = geom.visible(P, land)
     Ke, Re, te, rms = geom.calibrate(land[vis], geom.project(P, land[vis])[0])
     assert abs(Ke[0, 0] - K[0, 0]) < 1e-2 and np.linalg.norm(Re.T @ te - R.T @ t) < 1e-3, (Ke[0, 0], K[0, 0])
+
+#    Marks that fit no camera are refused, the painted sizes are the rule book's, and the simulation calibrates its own cameras.
+scattered = land[vis], np.random.default_rng(0).uniform(0, 1000, (vis.sum(), 2))
+try:
+    geom.calibrate(*scattered)
+except RuntimeError as e:
+    assert "reprojection" in str(e), e
+else:
+    raise AssertionError("a bad calibration was accepted")
+assert np.isclose(np.ptp(land[:, 1]), 48.768) and np.isclose(corner.GL_W, 0.2032) and np.isclose(corner.PYLON_H, 0.4572)
+t, Xs, V, _ = synthetic.throw(65.0, 0.05)
+for (K, *_), (Ke, _, _, rms, _) in zip(cams, synthetic.trial(np.random.default_rng(0), cams, t, Xs, V)["calib"]):
+    assert 0.2 < rms < 3 and Ke[0, 0] != K[0, 0], rms
 
 # 4. A pass slowed by the air: the fit must find the drag, the sub-frame contact time and the spot from clean
 #    samples. Fitted as if there were no air it must miss, or the check proves nothing.
@@ -88,6 +101,24 @@ for name, kind, d in corner.landmarks():
 (cal, _), = calib.solve([dict(video="synthetic telephoto", frame=0, size=list(SIZE), points=pts)])
 assert not cal["mirror"] and cal["rms"] < 1.5, cal["rms"]
 assert np.linalg.norm(calib.center_of(cal) - [18, 133, 23]) < 20, calib.center_of(cal)
+
+#    One mark in the wrong place must be refused, not averaged in.
+spoiled = pts | {"pylon top: field side, inbounds corner": (pts["pylon top: field side, inbounds corner"] + np.array([[60, -40]])).tolist()}
+try:
+    calib.solve([dict(video="spoiled", frame=0, size=list(SIZE), points=spoiled)])
+except SystemExit as e:
+    assert "recheck the clicks" in str(e), e
+else:
+    raise AssertionError("a misplaced mark was accepted")
+#    Paint about to leave the picture is not looked up.
+spots = np.array([[u, 180.0] for u in (2, 320, 638)])
+assert calib.readable(np.c_[np.eye(3)[:, :2], [0, 0, 0], [0, 0, 1]], np.c_[spots, [0, 0, 0]], SIZE).tolist() == [False, True, False]
+
+#    A camera that pans 23 degrees is carried along by the texture alone.
+pan = [np.r_[np.log(900), geom.rot_vector(geom.look_at((3, -4, 11), (1.2 + 0.15 * i, 0.6, 0), 900, SIZE)[1]), 3, -4, 11] for i in range(31)]
+ground = [track.camera(x, SIZE) @ np.delete(np.eye(4), 2, 1) for x in pan]
+carried = track.first_guess([None] + [b @ np.linalg.inv(a) for a, b in zip(ground, ground[1:])], {0: pan[0]}, np.zeros((100, 3)) + [1.2, 0.6, 0], SIZE)
+assert len(carried) == 31 and np.abs(carried[30] - pan[30])[:4].max() < 0.02, carried[30] - pan[30]
 
 # 6. Sync (sync.py): a live camera and a 6x slow-motion replay of a curved ball path. The grid search
 #    must recover the replay's rate and offset from the ball rays alone.
@@ -147,6 +178,11 @@ assert np.median(off) < 0.03 and np.quantile(off, 0.95) < 0.08, (np.median(off),
 for a, b in (("hip_l", "knee_l"), ("knee_r", "ankle_r"), ("shoulder_l", "elbow_l")):      # bones keep their length
     assert np.ptp(np.linalg.norm(X[:, J[a]] - X[:, J[b]], axis=1)) < 0.03, (a, b)
 assert X[:, :, 2].min() > 0, X[:, :, 2].min()                                              # nobody sinks into the ground
+#    A shaking hand is not smoothed away, and a point seen below the ground is kept on top of it.
+shake = lambda T: np.c_[1.5 + 0.15 * np.sin(np.asarray(T) * np.pi / 4), 0 * T + 1, 0 * T - 0.05]
+spot = {q.name: (seen[q.name][0], geom.project(q.P[0], shake(timing[q.name].live(seen[q.name][0])))[0][:, None], np.ones((len(q.frames), 1))) for q in shots}
+hand = body.solve(body.Views(shots, spot), timing, times, 1, False)[:, 0]
+assert np.abs(hand - shake(times))[4:-4, 0].max() < 0.05 and hand[:, 2].min() > -0.01, (np.abs(hand - shake(times))[4:-4, 0].max(), hand[:, 2].min())
 count = body.count_seen(body.Views(shots, seen), timing, times, X)
 assert count.max() == 3 and count[-1].max() < 3 and np.mean(count == 0) < 0.2, (count.max(), count[-1].max(), np.mean(count == 0))
 
@@ -196,13 +232,17 @@ try:
     call.disturbed(play, without="b")
     assert all(set(v) == {"a", "c"} for v, _ in fed), [set(v) for v, _ in fed]
     fed.clear()
+    shots[0].blob = True                         # a far camera that sees glove and ball as one
     for k in range(40):
         call.disturbed(play, seed=k)
+    shots[0].blob = False
 finally:
     body.solve = solve
 late = [c["b"].live(100) - timing["b"].live(100) for _, c in fed]
 meters = np.linalg.norm(np.array(shots[0].P[0] @ [0, 0, 0.5, 1])[2]) / 5000                   # one pixel of camera a, near the pylon
 moved = [np.mean(v["a"][1] - seen["a"][1]) * meters for v, _ in fed[1::2]]
+glove = [np.linalg.norm(np.mean(b["a"][1] - p["a"][1][:, :1], 0)) * meters for (b, _), (p, _) in zip(fed[::2], fed[1::2])]   # the ball moves on, the body does not
+assert 0.02 < np.mean(glove) < call.GLOVE, np.mean(glove)
 assert 0.1 < np.std(late) < 0.2 and 0.012 < np.std(moved) < 0.035, (np.std(late), np.std(moved))
 
 # 8. The call (call.py): a ball that reaches the pylon at 170, hands that land out of bounds before or after.
@@ -259,6 +299,13 @@ assert r["camera_px"] < 3 and r["rate"] < 3 and r["offset"] < 6, r   # px; %; cm
 drawn.MARK_PX = 0
 assert drawn.snap_error(4) < 2.5, drawn.snap_error(4)
 
+#    Two angles of one field share most of their colors. That is a cut if the picture jumps, and only then.
+colors = [np.float32(np.array(h) / np.linalg.norm(h)) for h in ([[0.7], [0.3]], [[0.28], [0.72]])]
+assert split.HARD * 0.75 < split.dist(*colors) < split.HARD, split.dist(*colors)
+small = [np.full((36, 64), v, np.float32) for v in (90, 130)]
+angles = lambda second: [(colors[0], small[0])] * 20 + [(colors[1], second)] * 20
+assert split.find_shots(angles(small[1])) == [(0, 19), (20, 39)] and split.find_shots(angles(small[0])) == [(0, 39)]
+
 #    Unreadable input is refused in words.
 for bad in (lambda: split.main("no-such-clip.mp4"), lambda: calib.main(["no-such.json"]), lambda: sync.load("no-such.json"),
             lambda: calib.read_marks({"no such mark": [[1, 2]]})):
@@ -275,5 +322,57 @@ t = np.arange(0, 12, 0.5)
 fall = np.c_[3 * t / 30, 0 * t, 2 - 9.81 / 2 * (t / 30) ** 2]
 assert np.allclose(body.ball_acceleration(t, fall, 30), (9.81, 0), atol=1e-6)
 
+# 11. The website's version (browser.py, autofield.py, single.py) on its own sample clip, which was filmed from known
+#     joints: from a few handles to the camera, the ball, and the runner from one angle. The networks' part is the truth here.
+import contextlib
+import io
+import tempfile
+import zipfile
+import cv2
+from replay4d import autofield, single, video
+from tools import pack_web
+root = Path(__file__).parent
+with zipfile.ZipFile(pack_web.ZIP) as z:
+    assert {n: z.read(n) for n in z.namelist()} == pack_web.sources(), "web/replay4d.zip is old: run python tools/pack_web.py"
+shot = next(s for s in json.loads((root / "web/sample/sample.json").read_text()) if s["file"] == "live.mp4")
+film = [cv2.resize(f, (640, 360), interpolation=cv2.INTER_AREA) for f in video.read_all(root / "web/sample/live.mp4")]
+truth = json.loads((root / "web/plays/pylon-dive-play-a.json").read_text())
+when = truth["t"][0] + np.arange(truth["n"]) * (truth["t"][1] - truth["t"][0])
+true_at = lambda A, t: np.stack([np.interp(t, when, a) for a in np.reshape(A, (truth["n"], -1)).T], 1)
+from replay4d import browser                         # last: it points video.py at pictures in memory
+with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+    browser.HOME = Path(folder) / "play"
+    browser.reset()
+    browser.add_shot("a", [cv2.imencode(".jpg", f)[1].tobytes() for f in film], 1)
+    assert browser.cuts([cv2.imencode(".jpg", f)[1].tobytes() for f in film + film[::-1]]), "no shot found"
+    start = browser.propose_field("a", shot["fieldFrame"])
+    assert start and np.linalg.norm(np.subtract(start["bottom"], shot["marks"]["bottom"])) < 8, start       # px: it finds the pylon by itself
+    fit = browser.fit_field("a", shot["fieldFrame"], shot["marks"])
+    assert fit["misfit"] < 2 and not fit["weak"] and abs(fit["distance"] - np.linalg.norm([4.5, -12, 4.5])) < 1, fit
+    follow = browser.follow_field("a")
+    assert (follow["first"], follow["last"]) == (0, len(film) - 1), follow
+    path = browser.ball_path("a", shot["ball"])
+    frames = np.arange(path["first"], path["first"] + len(path["path"]))
+    P = np.array([browser.cameras["a"][f] for f in frames])
+    seen_at = lambda X: np.stack([geom.project(p, x)[0] for p, x in zip(P, X)])
+    Xb = true_at(truth["ball"], 152 + frames)
+    assert np.median(np.linalg.norm(seen_at(Xb[:, None])[:, 0] - path["path"], axis=1)) < 4, "ball"         # px
+    X = true_at(truth["people"][0]["joints"], 152 + frames).reshape(len(frames), 26, 3) / 1000
+    kp = seen_at(X)
+    depth = np.einsum("nk,njk->nj", P[:, 2, :3], X) / np.linalg.norm(P[:, 2, :3], axis=1)[:, None]
+    depth = (depth - depth[:, [J["hip_l"], J["hip_r"]]].mean(1, keepdims=True))[:, single.OURS]
+    t, Y, seen = single.rebuild(sync.Shot(browser.HOME / "a"), kp, np.full(kp.shape[:2], 0.9), frames, depth, np.zeros(len(frames)), 1)
+    gap = np.linalg.norm(np.stack([np.interp(frames, t, y) for y in Y.reshape(len(t), -1).T], 1).reshape(X.shape) - X, axis=2)
+    assert np.median(gap) < 0.08, np.median(gap)     # m: one camera, with the depth network's answer perfect
+
+#     What it must refuse: a runner that the cameras do not agree on.
+ball_seen, all_seen = np.ones(20), np.full((20, 26), 2)
+assert browser.confirmed(all_seen, ball_seen, 2) == 1 and browser.confirmed(all_seen - 1, ball_seen, 2) == 0 == browser.confirmed(all_seen, 0 * ball_seen, 2)
+assert browser.confirmed(np.where(np.arange(20)[:, None] < 10, 2, 1) * np.ones((1, 26)), ball_seen, 2) < browser.CONFIRMED
+clocks = dict(a=1)
+assert body.settle_clocks([1, 2], None, None, clocks, None) is clocks        # two angles cannot also settle the clocks
+assert single.turn_around([0, 0, 0, 1, 0, 0, 0]).sum() == 0
+
 print("selfcheck OK: triangulation, refinement, calibration, a pass slowed by air, corner calibration from marks, "
-      "replay sync, bodies, disturbed rebuilds, the call, following a player, and a drawn play through shot cutting, cameras and ball")
+      "replay sync, bodies, disturbed rebuilds, the call, following a player, and a drawn play through "
+      "shot cutting, cameras and ball, and the website's version on its sample clip")

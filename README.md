@@ -6,7 +6,9 @@ Rebuilds a football play in 3D, over time, from the replay angles a TV broadcast
 
 You are looking at a **real dive at the pylon**, rebuilt from four broadcast angles and shown from a camera that never existed. Click it for the full 26-second video. Every position and pose is measured from the footage. The player models, stadium and colors are stand-ins. Amber stripes mark any body part that fewer than two cameras saw, so its position is partly a guess.
 
-It has been tried on **one real play**, and there is no surveyed answer to compare it with. The footage isn't mine to share, so only the measured positions are included here. On this play the program says **undetermined**: the ball reached the pylon before the player touched out of bounds in all 64 rebuilds, but the last step landed too close to the sideline to be sure.
+The full method has rebuilt **one real play**, and there is no surveyed answer to compare it with. The footage isn't mine to share, so only the measured positions are included here. On this play the program says **undetermined**: the ball reached the pylon before the player touched out of bounds in all 64 rebuilds, but the last step landed too close to the sideline to be sure.
+
+**[Try it in your browser](https://nfl4d.darioushclapp.com)** with the sample play or your own clip. Your video never leaves your device.
 
 This is a personal project, not affiliated with or endorsed by the NFL, its teams or any broadcaster.
 
@@ -34,13 +36,24 @@ For everything else, install the libraries first: `python3 -m venv .venv && sour
 
 | Command | What it does |
 |---|---|
-| `python selfcheck.py` | Tests the code against made-up plays with known answers: geometry, cameras, clocks, bodies, the call, shot cutting, and following the ball and a player. It does not run the two neural networks |
+| `python selfcheck.py` | Tests the code against made-up plays with known answers: geometry, cameras, clocks, bodies, the call, shot cutting, following the ball and a player, and the website's version. It does not run the neural networks |
 | `python -m replay4d.drawn` | Draws a play as three cameras would film it and measures it from the pictures |
 | `python -m replay4d.dives` | Rebuilds 12 pretend dives whose answer is known and makes the call |
 | `python -m replay4d.synthetic` | Simulates a pass near the sideline, with air drag, and makes the call |
 | `python -m replay4d.synthetic --sync-ms 5` | The same with cameras 5 ms out of step |
 | `python tools/plant_faults.py` | Breaks the code in 40 ways, one at a time, and counts how many the self-check notices |
 | `python -m replay4d.get_models` | Downloads the two networks needed for your own clips (280 MB) |
+
+### The website
+
+It works in Chrome, Firefox and Safari's engine, at phone and desktop sizes, but has not been tried on a physical phone. The page in `web/` runs this same Python code inside the browser, with smaller networks. You mark the pylon, a few lines and the ball, and it does the rest. With one angle it gives an approximate replay and never a call, because one camera can't see depth.
+
+| Command | What it does |
+|---|---|
+| `python tools/pack_web.py` | Packs the Python code for the page. Run it after changing anything in `replay4d/` |
+| `python tools/record_sample.py` | Films the sample clips again |
+
+The page needs a server that sends the headers in `web/_headers`. Without them, browsers won't run it.
 
 ### Your own clips
 
@@ -62,7 +75,20 @@ Check the `.overlay.jpg` pictures it saves next to the clips. If the drawn lines
 | Simulated pass | 5 cm inside the line | 5.0 ± 1.4 cm, called in |
 | Simulated pass | 2 cm inside, and 2 cm out | 2.0 ± 1.4 cm each, too close to call |
 | Simulated pass, cameras 5 ms out of step | 5 cm inside | 5.0 ± 7.1 cm, too close to call |
+| 12 pretend dives, 4 cameras each, joints as noisy as a network's | 4 touchdowns, 8 not | **9 right, 0 wrong, 3 undetermined** |
 | Drawn play: 3 cameras filmed it, 8 plays, from video to ball path | Ball at the goal line | Off by 1.2 cm downfield, 0.5 cm sideways and 0.6 cm in height typically; 2.5 cm at worst |
+
+In the three undetermined dives, a hand lands out of bounds a moment before the ball arrives. Between 39 and 59 of 64 rebuilds got that right, and a call needs 61. These dives test the clocks, the bodies and the call, but not the networks or the marking of the field.
+
+**The website.** The sample play is computer-made and filmed by two pretend cameras, so the truth is known.
+
+| Test | Result |
+|---|---|
+| Sample play, two angles | Ball typically 4.0 cm off, joints 5.6 cm. The call is undetermined |
+| Sample play, one angle | Joints typically 14 to 15 cm off, ball 14 to 44 cm |
+| Page against the same code on a desktop, same frames | Joints differ by 0.3 cm typically, ball by 1.1 cm |
+| 6 single broadcast angles it was not tuned on | 2 rebuilt (also confirmed on the page itself), 4 stopped with a reason |
+| 2 pairs of broadcast angles it was not tuned on | Both stopped, because the angles did not agree well enough |
 
 **The real dive.** Nobody knows the true answer, so these only show how well the cameras agree.
 
@@ -73,7 +99,7 @@ Check the `.overlay.jpg` pictures it saves next to the clips. If the drawn lines
 | How much of the ball carrier did two or more cameras see? | 49% of joint positions. The rest are striped in the viewer |
 | Did the ball reach the pylon before anything landed out? | Yes in 64 of 64 rebuilds, by 76 to 113 ms |
 | Was the last step inside the sideline? | In 58 of 64 rebuilds, from 9 cm out to 26 cm in |
-| Other real plays, or a play with a surveyed answer | **Not tested** |
+| A real play with a surveyed answer | **Not tested** |
 
 - The simulated pass shares only the camera geometry with the real dive. Its ±1.4 cm says nothing about the dive, whose own uncertainty is the spread in the second table.
 - The simulated ball loses 10 to 20% of its speed to the air, as real passes do. A fit that ignored this could turn a ball landing in into a confident "out", so the fit measures the drag too.

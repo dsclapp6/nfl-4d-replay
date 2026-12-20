@@ -17,9 +17,25 @@ The models are only the look. Positions and poses come from the measurements.
 
 [three.js](https://threejs.org) r187, © three.js authors, [MIT](web/vendor/three.LICENSE). Only import paths were changed.
 
+## Website engine in `web/engine/`
+
+These run the project's own Python in the visitor's browser. None of them is changed. [web/licenses.txt](web/licenses.txt) has the full license texts.
+
+| File | What it is | License |
+|---|---|---|
+| `pyodide*`, `python_stdlib.zip` | [Pyodide](https://github.com/pyodide/pyodide) 314.0.8, Python for the browser | MPL-2.0, and the PSF License for Python |
+| `numpy*.whl`, `scipy*.whl` | NumPy 2.4.6 and SciPy 1.18.0 | BSD-3-Clause |
+| `opencv*.whl` | OpenCV 4.11 | Apache-2.0 |
+| `ort*` | [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 1.31.1 | MIT |
+| `joints.onnx` | RTMPose-s, Halpe-26, from [OpenMMLab](https://github.com/open-mmlab/mmpose) | Apache-2.0 |
+| `people.onnx` | YOLOX-nano, from [OpenMMLab](https://github.com/open-mmlab/mmpose) | Apache-2.0 |
+| `depth.onnx` | BlazePose by Google, from the [OpenCV Zoo](https://github.com/opencv/opencv_zoo) | Apache-2.0 |
+
+The font is [Barlow](https://github.com/jpt/barlow) by the Barlow Project Authors, under the SIL Open Font License 1.1.
+
 ## Networks, downloaded by `python -m replay4d.get_models`
 
-They are not part of this repo, and are only needed to rebuild a play from footage.
+These larger ones are not part of this repo. They are only needed to rebuild a play from footage on your own computer.
 
 | Network | Job | Source | License |
 |---|---|---|---|

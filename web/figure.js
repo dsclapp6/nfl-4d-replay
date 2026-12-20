@@ -54,7 +54,8 @@ function bones(j, left) {
 }
 
 export class Figure {
-  constructor(body, helmet, colors) {
+  constructor(body, helmet, colors, need) {
+    this.need = need;                                  // cameras that must see a joint for it to count as measured
     this.names = body.bones;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(body.positions.map((x) => x / 1e4), 3));
@@ -127,7 +128,7 @@ export class Figure {
       const stretch = now[b][1] ? now[b][1] / this.rest[b][1] : size;
       const thick = b === 'head' || b === 'neck' ? 1.05 : size;
       this.bones[i].matrix.copy(now[b][0]).scale(new THREE.Vector3(thick, b === 'head' ? 1.05 : stretch, thick)).multiply(this.unrest[b]);
-      this.guess.value[i] = Math.min(...NEEDS[b].map((k) => seen[JOINTS.indexOf(k)])) < 2 ? 1 : 0;
+      this.guess.value[i] = Math.min(...NEEDS[b].map((k) => seen[JOINTS.indexOf(k)])) < this.need ? 1 : 0;
     });
     this.helmet.matrix.copy(this.bones[this.names.indexOf('head')].matrix);
     this.mesh.updateMatrixWorld(true);

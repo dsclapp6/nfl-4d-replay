@@ -14,10 +14,12 @@ footage/
 *.part
 !demo/demo.mp4
 !demo/still.jpg
-!docs/*.png
+!web/still.jpg
+!web/sample/*.mp4
 
 .venv/
 __pycache__/
 *.pyc
 .DS_Store
-models/
+/models/
+/play/

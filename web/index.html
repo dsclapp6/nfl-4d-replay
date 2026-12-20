@@ -3,51 +3,166 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>4D Replay</title>
-<meta name="description" content="A football play rebuilt in 3D from its broadcast replays. Orbit it, scrub through it, and check the call.">
+<title>Football 4D Replay: walk around a dive at the pylon</title>
+<meta name="description" content="Drop in a clip of a dive at the pylon and get a 3D replay you can orbit. With two or more angles it also checks the call. Your clip stays on your device.">
+<meta name="theme-color" content="#10171a">
+<meta property="og:title" content="Football 4D Replay">
+<meta property="og:description" content="Turns clips of a dive at the pylon into a 3D replay you can walk around. Runs in your browser.">
+<meta property="og:image" content="https://nfl4d.darioushclapp.com/still.jpg">
+<link rel="canonical" href="https://nfl4d.darioushclapp.com/">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="barlow-700.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
 </head>
 <body>
-<canvas id="view" tabindex="0" aria-label="3D replay. Drag to orbit, scroll or pinch to zoom, right-drag to move."></canvas>
+<a class="skip" href="#panel">Skip to the tool</a>
+<main id="tool">
+  <section id="stage" aria-label="Picture">
+    <iframe id="replay" src="viewer.html" title="3D replay"></iframe>
+    <div id="film" hidden>
+      <canvas id="frame" role="img" aria-label="One frame of your clip"></canvas>
+      <div id="handles"></div>
+      <canvas id="loupe" width="300" height="300" aria-hidden="true" hidden></canvas>
+      <button type="button" id="zoom" aria-pressed="false">Zoom in</button>
+    </div>
+    <div id="shots" hidden></div>
+    <div id="scrubber" hidden>
+      <button type="button" id="back" aria-label="One frame back">‹</button>
+      <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Frame">
+      <button type="button" id="ahead" aria-label="One frame ahead">›</button>
+      <output id="where" for="scrub"></output>
+    </div>
+  </section>
 
-<p id="status" role="status">Loading the play…</p>
+  <section id="panel" aria-label="Tool">
+    <header>
+      <h1>Football 4D Replay</h1>
+      <p>Turn a clip of a dive at the pylon into a 3D replay you can walk around.</p>
+    </header>
 
-<section id="call" aria-labelledby="verdict" hidden>
-  <h1 id="verdict"></h1>
-  <p id="confidence"></p>
-  <details>
-    <summary>Why</summary>
-    <ol id="reasons"></ol>
-    <p id="limits"></p>
-  </details>
+    <ol id="drive" aria-label="Steps"><li aria-current="step">Clip</li><li>Moment</li><li>Field</li><li>Ball</li><li>Replay</li></ol>
+
+    <div data-step="clip">
+      <label id="drop" class="main"><input type="file" id="pick" accept="video/*,.mp4,.mov,.m4v,.webm"><b>Choose a clip</b><span>or drop one here</span></label>
+      <button type="button" id="sample">Try the sample clip</button>
+      <p>Your clip stays on this device. Nothing is uploaded.</p>
+      <p>One angle gives an approximate replay. Two or more angles of the same dive also give a call: touchdown, no touchdown, or undetermined.</p>
+      <p id="caption">Showing now: a real dive, rebuilt from four broadcast angles. Drag it.</p>
+    </div>
+
+    <div data-step="long" hidden>
+      <h2>Which part?</h2>
+      <p>This clip is long. Slide to just before the dive. The next 40 seconds are read.</p>
+      <button type="button" class="main" id="read">Read from here</button>
+    </div>
+
+    <div data-step="shots" hidden>
+      <h2>Pick a shot of the dive</h2>
+      <p>The clip has several camera shots. Start with one where the pylon and the runner's whole body stay in view. You can add other angles of the same dive afterwards.</p>
+    </div>
+
+    <div data-step="moment" hidden>
+      <h2>Find the moment</h2>
+      <p>Slide to the frame where the ball gets to the pylon.</p>
+      <label class="row">This shot plays at
+        <select id="rate"><option value="1">normal speed</option><option value="2">about half speed</option><option value="4">about quarter speed</option><option value="8">extreme slow motion</option></select></label>
+      <button type="button" class="main" id="moment">This is the moment</button>
+    </div>
+
+    <div data-step="field" hidden>
+      <h2>Line up the field</h2>
+      <p>Drag the dots until the green lines sit on the paint. Use a frame where the pylon stands and is easy to see.</p>
+      <dl>
+        <dt>Top, Base</dt><dd>the two ends of the pylon</dd>
+        <dt>Goal line</dt><dd>any spot on its edge nearest the field, as far from the pylon as you can see</dd>
+        <dt>Sideline</dt><dd>any spot on the inner edge of the white border, away from the end zone</dd>
+      </dl>
+      <label class="row">Yard line in view
+        <select id="yards"><option value="">none</option></select></label>
+      <p id="yardHelp">Count the short marks from the goal line, pick one, and put the new dot on its end nearest the sideline. It fixes the distance, so use it if you can.</p>
+      <p id="fit" role="status"></p>
+      <button type="button" class="main" id="fieldDone" disabled>The lines fit</button>
+    </div>
+
+    <div data-step="ball" hidden>
+      <h2>Mark the ball</h2>
+      <p>Put the ring on the middle of the ball in at least three frames: early in the dive, at the pylon, and after. Between marks the ring follows by itself. Where it slips off, drag it back.</p>
+      <div id="marks" role="group" aria-label="Marked frames"></div>
+      <p id="ballNote" role="status"></p>
+      <button type="button" class="main" id="ballDone" disabled>The ring follows the ball</button>
+    </div>
+
+    <div data-step="ready" hidden>
+      <h2 id="readyTitle"></h2>
+      <ul id="angles"></ul>
+      <button type="button" class="main" id="rebuild">Rebuild the play</button>
+      <div class="pair"><button type="button" id="moreShot">Add another shot</button>
+      <label class="button"><input type="file" id="moreFile" accept="video/*,.mp4,.mov,.m4v,.webm">Add another clip</label></div>
+      <p id="readyNote"></p>
+    </div>
+
+    <div data-step="work" hidden>
+      <h2 id="doing" role="status"></h2>
+      <div id="bar" role="progressbar" aria-labelledby="doing" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+      <p id="detail"></p>
+      <button type="button" id="cancel">Cancel</button>
+    </div>
+
+    <div data-step="stopped" hidden>
+      <h2 id="stopTitle">This one can't be rebuilt</h2>
+      <p id="why" role="alert"></p>
+      <button type="button" class="main" id="fix">Change the marks</button>
+      <button type="button" class="again">Start over</button>
+    </div>
+
+    <div data-step="done" hidden>
+      <h2 id="result" role="status"></h2>
+      <p id="resultNote"></p>
+      <button type="button" class="main" id="improve">Add another angle</button>
+      <button type="button" class="again">Start over</button>
+    </div>
+  </section>
+</main>
+
+<section id="about">
+  <h2>How it works</h2>
+  <ol>
+    <li><b>The field gives away the camera.</b> A pylon is 18 inches tall and the lines have known sizes, so where they fall in the picture says where the camera stood.</li>
+    <li><b>A network finds the joints.</b> It marks 26 points on whoever is at the ball, in every frame.</li>
+    <li><b>Angles are lined up in time.</b> At the right timing, sight lines from different cameras meet at the ball.</li>
+    <li><b>One solver fits everything.</b> Bones keep their length, feet stay above the ground, and the body moves the way bodies can.</li>
+    <li><b>The call is tested 60 times.</b> Each time the inputs are disturbed by as much as they could be off. At least 95 in 100 must agree, or the answer is "undetermined".</li>
+  </ol>
+
+  <h2>How good is it?</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Tried on</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>12 pretend dives with a known answer, four angles each</td><td>9 called right, none wrong, 3 undetermined</td></tr>
+      <tr><td>The sample play here, two angles</td><td>Ball typically 4 cm from the truth, joints 6 cm. Two angles rarely earn a call, and this one stays undetermined</td></tr>
+      <tr><td>The same play from one angle</td><td>Joints typically 14 to 15 cm off, ball 14 to 44 cm</td></tr>
+      <tr><td>6 single broadcast angles it was not tuned on</td><td>2 rebuilt, 4 stopped with a reason</td></tr>
+      <tr><td>2 pairs of broadcast angles it was not tuned on</td><td>Both stopped: the angles did not agree well enough</td></tr>
+      <tr><td>This page against the same code on a desktop</td><td>Joints differ by 0.3 cm typically</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>What it can't do</h2>
+  <ul>
+    <li>It only knows the corner of the end zone. The pylon has to be in view.</li>
+    <li>It needs you to line up the field and mark the ball. It can't find those reliably by itself.</li>
+    <li>One camera can't see depth. A one-angle replay guesses it and never makes a call.</li>
+    <li>If other players hide the runner, it stops and says so.</li>
+    <li>Uniforms, builds and the stadium are stand-ins. Amber stripes mark guessed body parts.</li>
+    <li>It doesn't judge whether the ball was held firmly.</li>
+  </ul>
 </section>
 
-<details id="layers">
-  <summary>Show</summary>
-  <div id="people"></div>
-  <label><input type="checkbox" id="goal-plane" checked> Goal-line plane</label>
-  <label><input type="checkbox" id="side-plane"> Sideline plane</label>
-  <label><input type="checkbox" id="trail" checked> Ball path</label>
-  <label><input type="checkbox" id="cameras"> Where the cameras were</label>
-  <label><input type="checkbox" id="skeleton"> Measured joints</label>
-  <p class="key"><i class="stripes"></i> Striped parts are estimated: fewer than two cameras saw them.</p>
-  <p class="key">Faces, builds and uniform colors are stand-ins. Only the positions and poses come from the footage.</p>
-</details>
-
 <footer>
-  <div id="views" role="group" aria-label="Camera"></div>
-  <div id="bar">
-    <button id="play" aria-label="Play">▶</button>
-    <div id="track">
-      <div id="marks"></div>
-      <input id="time" type="range" min="0" max="1" step="0.001" value="0" aria-label="Time">
-    </div>
-    <output id="clock" for="time"></output>
-    <select id="speed" aria-label="Speed">
-      <option value="1">1×</option><option value="0.25" selected>¼×</option><option value="0.1">⅒×</option>
-    </select>
-  </div>
+  <p>The method runs entirely in this page, using the project's own Python code. The first rebuild downloads about 84 MB.</p>
+  <p>A personal project by <a href="https://darioushclapp.com">Darioush Clapp</a>. Not affiliated with or endorsed by the NFL, its teams or any broadcaster.</p>
+  <p><a href="https://github.com/dsclapp6/nfl-4d-replay">Code on GitHub</a> · <a href="licenses.txt">Credits and licenses</a></p>
 </footer>
-<script type="module" src="app.js"></script>
 </body>
 </html>
