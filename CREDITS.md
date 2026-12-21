@@ -9,13 +9,13 @@ The models are only the look. Positions and poses come from the measurements.
 | File | What it is | Source and author | License | Changed |
 |---|---|---|---|---|
 | `body.json` | Player figure | Base mesh, skeleton, skin weights and body shapes from [MakeHuman](https://github.com/makehumancommunity/makehuman), by the MakeHuman team | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Muscular adult shape, 163 bones merged into 17, padding and shoes shaped, split into uniform parts (`tools/make_body.py`) |
-| `helmet.glb` | Helmet | ["Football helmet"](https://poly.pizza/m/dCmNk08B6gs) by Poly by Google | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Recolored and resized in the viewer |
-| `ball.glb` | Ball | ["Football"](https://poly.pizza/m/evER7mMwfhC) by jeremy | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Recolored and resized in the viewer |
-| `stadium.glb` | Stands | ["Football stadium"](https://poly.pizza/m/6TZCkGh76m5) by Poly by Google | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Its grass removed, recolored and resized in the viewer |
+| `helmet.glb` | Helmet | ["Football helmet"](https://poly.pizza/m/dCmNk08B6gs) by Poly by Google | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Recolored and resized on the page |
+| `ball.glb` | Ball | ["Football"](https://poly.pizza/m/evER7mMwfhC) by jeremy | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Recolored and resized on the page |
+| `stadium.glb` | Stands | ["Football stadium"](https://poly.pizza/m/6TZCkGh76m5) by Poly by Google | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Its grass removed, recolored and resized on the page |
 
 ## Code in `web/vendor/`
 
-[three.js](https://threejs.org) r187, © three.js authors, [MIT](web/vendor/three.LICENSE). Only import paths were changed.
+[three.js](https://threejs.org) r187, © three.js authors, [MIT](web/vendor/three.LICENSE). Only import paths were changed, and `tools/slim_vendor.py` removed comments and indentation from three of the files.
 
 ## Website engine in `web/engine/`
 
@@ -31,7 +31,7 @@ These run the project's own Python in the visitor's browser. None of them is cha
 | `people.onnx` | YOLOX-nano, from [OpenMMLab](https://github.com/open-mmlab/mmpose) | Apache-2.0 |
 | `depth.onnx` | BlazePose by Google, from the [OpenCV Zoo](https://github.com/opencv/opencv_zoo) | Apache-2.0 |
 
-The font is [Barlow](https://github.com/jpt/barlow) by the Barlow Project Authors, under the SIL Open Font License 1.1.
+The typefaces are [Big Shoulders](https://github.com/xotypeco/big_shoulders) and [Sofia Sans](https://github.com/lettersoup/Sofia-Sans), by their project authors, under the SIL Open Font License 1.1, cut down to Latin letters.
 
 ## Networks, downloaded by `python -m replay4d.get_models`
 

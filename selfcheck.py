@@ -255,6 +255,20 @@ for e, why in (stepping(162, 163), "for a moment"), (stepping(162, 165, 161.5), 
     assert e["step"][1] == "toe_r" and e["step"][2] > 0 and any(why in d for d in e["doubts"]), e
     assert call.decide([e] * 20)["verdict"] == "undetermined"
 assert not stepping(162, 163, skim=-0.05)["doubts"]                                          # a foot skimming over the line
+import shutil, subprocess                                                                   # the words beside the big call (web/margin.js)
+from replay4d.export import explain
+cases = [("touchdown", [0.05, 0.2], None, 0, "Foot at least 5 cm inside"),
+         ("undetermined", [-0.09, 0.26], None, 0, "Foot between 9 cm out and 26 cm in"),
+         ("no touchdown", [-0.3, -0.21], None, 0, "Foot at least 21 cm out"),
+         ("no touchdown", [0.1, 0.2], [-3, -1.5], 0, "Left hand down 50 ms before the ball"),
+         ("undetermined", [0.1, 0.2], [-1.5, 3], 0, "Left hand between 50 ms before and 100 ms after the ball"),
+         ("undetermined", [0.1, 0.2], [3, 6], 9, "A step was hidden")]
+calls = [explain(dict(verdict=v, runs=64, need=61, touchdown=40, no_touchdown=10, in_doubt=d, main=dict(ball=(0, "pylon", 0), step=(0, "toe_r", 0.1),
+                 out=(0, 0, "wrist_l")), spread=dict(foot=foot, margin=ms)), 30) for v, foot, ms, d, _ in cases]
+if shutil.which("node"):
+    said = subprocess.run(["node", "--input-type=module", "-e", "import { margin } from './web/margin.js'; "
+                           f"console.log(JSON.stringify({json.dumps(calls)}.map(margin)))"], capture_output=True, text=True, check=True).stdout
+    assert json.loads(said) == [c[-1] for c in cases], said
 
 #    Disturbed rebuilds: the named camera really is left out, and sight lines and clocks move by about what is claimed.
 play = dict(shots=shots, timing=timing, t=times, Xb=X[:, :1], Xs=[X], views=[body.Views(shots, seen)],

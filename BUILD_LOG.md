@@ -114,6 +114,14 @@ Firefox found another hole. It shows colors slightly differently, just enough th
 
 Real clips were humbling. Out of six single broadcast angles it had never seen, two worked. The other four stopped. In one, too little of the field was in view. In another, no hand could be found near the ball. Two pairs of angles both failed to agree well enough. The page says why it stopped instead of showing a replay it doesn't trust.
 
+### Making the page feel like a replay
+
+The first page explained too much. Now it opens on the dive at real speed, stops time as the ball meets the pylon, and swings the camera round it. Then the visitor takes over. The call is one big word with the margin beside it.
+
+Amber stripes used to mark guessed body parts, and they looked like a glitch. Those parts are now faded grey.
+
+The first load was about 960 kB. A third of that was the 3D library, much of it comments meant for programmers. Removing them brought the load to about 770 kB, and a finished frame came out identical, pixel for pixel.
+
 ### Was it a touchdown? (still open)
 
 Half of the question has an answer. The ball reached the pylon before anything touched down out of bounds in every rebuild, by about a tenth of a second. The free hand was still in the air.

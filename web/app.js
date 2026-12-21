@@ -1,4 +1,6 @@
 // The page: read a clip, let the visitor line up the field and mark the ball, then have the engine rebuild the play.
+import * as replay from './replay.js';
+
 const FPS = 30, LONG_SIDE = 640, MOST_SECONDS = 40, DOWNLOAD = 88e6;      // FPS and size match replay4d/browser.py
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -80,29 +82,27 @@ async function ensure(a, last) {
 const changed = (a, from) => STAGES.slice(STAGES.indexOf(from)).forEach((s) => delete a.done[s]);
 
 // ---- what is on screen ----
-const DRIVE = { clip: 0, long: 0, shots: 0, moment: 1, field: 2, ball: 3, ready: 4, stopped: 4, done: 4 };
-let step = 'clip';
+let step = 'clip';                                   // clip: nothing of the visitor's is being worked on, and the page shows the replay
 
-function go(name, back) {
-  const moved = step !== name;
+function go(name) {
   step = name;
+  const busy = name !== 'clip';
+  document.body.classList.toggle('busy', busy);
+  $('tool').hidden = !busy;
   for (const d of document.querySelectorAll('[data-step]')) d.hidden = d.dataset.step !== name;
-  if (name in DRIVE) [...$('drive').children].forEach((li, i) => { if (i === DRIVE[name]) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
-  document.body.classList.toggle('marking', !['clip', 'done'].includes(name));
-  const still = name === 'clip' || name === 'done';
-  $('replay').hidden = !still;
+  const film = ['long', 'moment', 'field', 'ball'].includes(name) || (name === 'work' && (now?.frames.length || now?.live));
+  $('tool').classList.toggle('bare', !film && name !== 'shots');
   $('shots').hidden = name !== 'shots';
-  $('film').hidden = still || name === 'shots';
-  $('scrubber').hidden = !['long', 'moment', 'field', 'ball'].includes(name);
+  $('film').hidden = !film;
+  $('scrubber').hidden = !film || name === 'work';
   if (!['field', 'ball'].includes(name)) setHandles([]);
   $('zoom').hidden = !['field', 'ball'].includes(name);
   if ($('zoom').hidden) zoom(false);
-  if (moved && !back && innerWidth <= 900) $('tool').scrollIntoView({ block: 'start' });
   paint();
 }
 
 function doing(what, detail = '', share = null) {
-  if (step !== 'work') go('work');
+  if (step !== 'work' || ($('film').hidden && (now?.frames.length || now?.live))) go('work');
   if ($('doing').textContent !== what) $('doing').textContent = what;
   $('detail').textContent = detail;
   const bar = $('bar');
@@ -112,7 +112,7 @@ function doing(what, detail = '', share = null) {
 
 function loading(what) {
   doing(what);
-  onLoad = (n) => { if (step === 'work') doing(what, `Getting the engine, once: ${Math.min(88, Math.round(n / 1e6))} of 88 MB`, clamp(n / DOWNLOAD, 0, 1)); };
+  onLoad = (n) => { if (step === 'work') doing(what, 'Fetching the program, the first time only.', clamp(n / DOWNLOAD, 0, 1)); };
 }
 
 /** Run something that takes a while. Whatever goes wrong ends in a sentence on screen. */
@@ -121,11 +121,11 @@ async function attempt(job, after) {
   catch (e) {
     if (e instanceof Stopped) return;
     if (!(e instanceof Refusal)) { console.error(e); stopEngine(); }
-    $('stopTitle').textContent = e instanceof Refusal ? "This one can't be rebuilt" : 'Something broke';
-    const text = e.message.trim();
-    $('why').textContent = e instanceof Refusal ? `${text[0].toUpperCase()}${text.slice(1)}${/[.?!]$/.test(text) ? '' : '.'}`
-      : `${/memory|allocation/i.test(text) ? 'The browser ran out of memory. A shorter shot, or a computer instead of a phone, may work.' : text.split('\n').filter(Boolean).at(-1)} Your marks are kept.`;
-    $('fix').hidden = !now?.marks;
+    const known = e instanceof Refusal, text = e.message.trim();
+    $('stopTitle').textContent = known ? "Can't rebuild this one" : 'Fumble';
+    $('why').textContent = known ? `${text[0].toUpperCase()}${text.slice(1)}${/[.?!]$/.test(text) ? '' : '.'}`
+      : /memory|allocation/i.test(text) ? 'The browser ran out of memory. Try a shorter shot.' : 'Something broke on our side. Your marks are kept.';
+    $('fix').hidden = !now?.marks; $('another').hidden = !!now?.marks;
     go('stopped');
   }
 }
@@ -172,14 +172,14 @@ function overlay(g, px) {
     g.lineWidth = width * px; g.strokeStyle = color; g.lineJoin = g.lineCap = 'round'; g.stroke();
   };
   const field = step === 'field' ? (now.done.field && frame === now.fieldFrame ? now.fit?.lines : null) : step === 'ball' ? now.follow?.lines[frame - now.follow.first] : null;
-  for (const l of field ?? []) { line(l, '#000a', 3); line(l, '#56e06b', 1.4); }
+  for (const l of field ?? []) { line(l, '#000a', 3); line(l, '#f4f0ea', 1.4); }
   if (step === 'ball' && now.path) {
     const near = now.path.path.map((p, i) => [p, i + now.path.first]).filter(([, f]) => Math.abs(f - frame) < 20).map(([p]) => p);
-    if (near.length > 1) line(near, '#f5d76e99', 1.5);
+    if (near.length > 1) line(near, '#ff6a1a99', 1.5);
   }
   if (bones?.frame === frame && step === 'work') for (let i = 0; i < PAIRS.length; i += 2) {
     const [a, b] = [PAIRS[i], PAIRS[i + 1]], ok = Math.min(bones.score[a], bones.score[b]) > .3;
-    line([bones.kp.slice(2 * a, 2 * a + 2), bones.kp.slice(2 * b, 2 * b + 2)], ok ? '#56e06b' : '#f2a900', 2.5);
+    line([bones.kp.slice(2 * a, 2 * a + 2), bones.kp.slice(2 * b, 2 * b + 2)], ok ? '#f4f0ea' : '#5c5751', 2.5);
   }
 }
 
@@ -249,7 +249,7 @@ async function magnify([u, v]) {
   g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, s, s);
   g.imageSmoothingEnabled = false;
   g.setTransform(k, 0, 0, k, s / 2 - u * k, s / 2 - v * k); g.drawImage(img, 0, 0, ...now.size);
-  g.setTransform(1, 0, 0, 1, 0, 0); g.strokeStyle = '#f5d76e'; g.lineWidth = 2;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.strokeStyle = '#ff6a1a'; g.lineWidth = 2;
   g.beginPath(); g.moveTo(s / 2, 0); g.lineTo(s / 2, s / 2 - 12); g.moveTo(s / 2, s / 2 + 12); g.lineTo(s / 2, s);
   g.moveTo(0, s / 2); g.lineTo(s / 2 - 12, s / 2); g.moveTo(s / 2 + 12, s / 2); g.lineTo(s, s / 2); g.stroke();
 }
@@ -270,7 +270,7 @@ function scrubTo(f, first, last, then) {
   if (first !== undefined) { $('scrub').min = first; $('scrub').max = last; }
   frame = clamp(Math.round(f), +$('scrub').min, +$('scrub').max);
   $('scrub').value = frame;
-  $('where').textContent = step === 'long' ? `${frame} s` : `${frame - $('scrub').min + 1} / ${$('scrub').max - $('scrub').min + 1}`;
+  $('scrub').setAttribute('aria-valuetext', step === 'long' ? `${frame} seconds` : `Frame ${frame - $('scrub').min + 1}`);
   moved(frame);
   paint();
 }
@@ -326,7 +326,7 @@ async function read(video, from, to, name) {
   for await (const f of frames(video, from, to)) {
     if (mine !== reading) throw new Stopped();
     out.frames.push(f.blob); out.size = now.size = f.size;
-    if (out.frames.length % 3 === 1) { now.live = f.blob; doing('Reading the clip', `${out.frames.length} frames`, f.share); paint(); }
+    if (out.frames.length % 3 === 1) { now.live = f.blob; doing('Reading the clip', '', f.share); paint(); }
   }
   return out;
 }
@@ -372,11 +372,11 @@ async function cut(c) {
 
 function pickShot() {
   $('shots').replaceChildren(...clip.cuts.map(([a, b], i) => {
-    const el = document.createElement('button'), img = document.createElement('img'), text = document.createElement('span');
+    const el = document.createElement('button'), img = document.createElement('img');
     el.type = 'button';
-    img.src = URL.createObjectURL(clip.frames[(a + b) >> 1]); img.alt = ''; img.onload = () => URL.revokeObjectURL(img.src);
-    text.textContent = `Shot ${i + 1}, ${((b - a + 1) / FPS).toFixed(1)} s${angles.some((q) => q.clip === clip && q.cut === a) ? ', already used' : ''}`;
-    el.append(img, text);
+    img.src = URL.createObjectURL(clip.frames[(a + b) >> 1]); img.alt = `Shot ${i + 1}, ${((b - a + 1) / FPS).toFixed(1)} seconds`; img.onload = () => URL.revokeObjectURL(img.src);
+    el.classList.toggle('used', angles.some((q) => q.clip === clip && q.cut === a));
+    el.append(img);
     el.onclick = () => moment([a, b]);
     return el;
   }));
@@ -407,8 +407,8 @@ $('moment').onclick = () => {
 
 // ---- lining up the field ----
 $('yards').append(...Array.from({ length: 10 }, (_, i) => new Option(`${i + 1}-yard line`, i + 1)));
-const NAMES = { top: 'Top', bottom: 'Base', goal: 'Goal line', side: 'Sideline', yard: 'Yard line' };
-const TONES = { goal: '#eef2ec', side: '#7cc4ff', yard: '#f5d76e' };
+const NAMES = { top: 'Pylon top', bottom: 'Pylon base', goal: 'Goal line', side: 'Sideline', yard: 'Yard line' };
+const TONES = { goal: '#f4f0ea', side: '#f4f0ea', yard: '#f4f0ea' };
 
 function field() {
   go('field');
@@ -426,17 +426,16 @@ async function refit() {
   $('fieldDone').disabled = true;
   if (fitting) { again = true; return; }
   const a = now;
-  $('fit').className = ''; $('fit').textContent = 'Fitting…';
+  $('fit').textContent = 'Fitting';
   try { fitting = ensure(a, 'field'); await fitting; }
   catch (e) { fitting = null; if (!(e instanceof Stopped)) attempt(() => { throw e; }); return; }
   fitting = null;
   if (again) { again = false; changed(a, 'field'); return refit(); }
   if (step !== 'field' || now !== a) return;
   const f = a.fit, off = !f || f.misfit > 4;
-  $('fit').className = off || f.weak ? 'bad' : '';
-  $('fit').textContent = off ? 'No camera could see the dots like this. Check that the goal line and sideline dots are not swapped, and that both sit on the ground.'
-    : f.weak ? 'Too little paint is visible to tell how far away the camera is. Choose a yard line and put its dot in place, or use another frame.'
-    : a.guessed ? 'Check the green lines against the paint and drag the dots where they are off.' : 'The dots agree. Check the green lines against the paint.';
+  $('fit').textContent = off ? 'Those dots disagree. Put the goal line and sideline dots on their lines.'
+    : f.weak ? 'Pick a yard line and drag its dot onto that line.'
+    : a.guessed ? 'Drag the dots until the lines sit on the paint.' : 'The dots agree. Check the lines against the paint.';
   $('fieldDone').disabled = off || f.weak;
   paint();
 }
@@ -468,7 +467,7 @@ function ring() {
   const mark = now.ball[frame], i = frame - (now.path?.first ?? 1e9), ghost = now.path?.path[i];
   const keys = Object.keys(now.ball).map(Number), near = keys.sort((a, b) => Math.abs(a - frame) - Math.abs(b - frame))[0];
   const at = mark ?? ghost ?? now.ball[near] ?? [now.size[0] / 2, now.size[1] / 2];
-  setHandles([{ key: 'ball', label: mark ? 'Ball' : ghost ? 'Ball, followed' : 'Ball?', tone: '#f5d76e', at, ghost: !mark, moved: markBall }]);
+  setHandles([{ key: 'ball', label: 'Ball', at, ghost: !mark, moved: markBall }]);
 }
 
 function markBall(at) { now.ball[frame] = at; changed(now, 'ball'); ring(); tell(); trace(); }
@@ -491,11 +490,11 @@ function tell() {
   const keys = Object.keys(now.ball).map(Number).sort((a, b) => a - b);
   $('marks').replaceChildren(...keys.map((f) => {
     const b = document.createElement('button');
-    b.type = 'button'; b.textContent = `Frame ${f - now.follow.first + 1}`; b.onclick = () => scrubTo(f);
+    b.type = 'button'; b.textContent = `${f - now.follow.first + 1}`; b.setAttribute('aria-label', `Marked frame ${b.textContent}`); b.onclick = () => scrubTo(f);
     return b;
   }));
   const span = keys.length > 1 ? keys.at(-1) - keys[0] : 0, short = span < 8;
-  $('ballNote').textContent = keys.length < 3 ? `${3 - keys.length} more to go.` : short ? 'Spread the marks out. They cover too little of the dive.' : 'Slide through and check that the ring stays on the ball.';
+  $('ballNote').textContent = !keys.length ? 'Put the ring on the ball in three spread-out frames.' : keys.length < 3 ? `${3 - keys.length} more.` : short ? 'Spread the marks further apart.' : 'Slide through and check that the ring stays on the ball.';
   $('ballDone').disabled = keys.length < 3 || short;
 }
 
@@ -504,15 +503,14 @@ $('ballDone').onclick = () => { if (!angles.includes(now)) angles.push(now); rea
 // ---- one or more angles are marked ----
 function ready() {
   now = angles.at(-1); frame = now.key;
-  $('readyTitle').textContent = angles.length === 1 ? 'One angle is ready' : `${angles.length} angles are ready`;
-  $('readyNote').textContent = angles.length === 1 ? 'You can rebuild now for an approximate replay, or add another angle of the same dive to measure depth and get a call.'
-    : 'All angles must show the same dive.';
+  $('readyTitle').textContent = angles.length === 1 ? 'One angle ready' : `${angles.length} angles ready`;
+  $('readyNote').textContent = angles.length === 1 ? 'A second angle of the same dive adds depth and a call.' : '';
   $('angles').replaceChildren(...angles.map((a, i) => {
     const li = document.createElement('li'), edit = document.createElement('button'), drop = document.createElement('button'), act = document.createElement('div');
     edit.type = drop.type = 'button'; edit.textContent = 'Edit'; drop.textContent = 'Remove';
     edit.onclick = () => { now = a; field(); };
     drop.onclick = () => { angles.splice(i, 1); ask('drop_shot', [a.name]).catch(() => {}); if (angles.length) ready(); else restart(); };
-    act.append(edit, ' ', drop); li.append(`Angle ${i + 1}`, act);
+    act.append(edit, ' ', drop); li.append(angles.length > 1 ? `Angle ${i + 1}` : '', act);
     return li;
   }));
   $('moreShot').hidden = !(clip?.cuts?.length > 1);
@@ -526,7 +524,7 @@ $('rebuild').onclick = () => attempt(async () => {
   doing('Rebuilding');
   const say = (text) => {
     const n = /^disturbed (\d+)/.exec(text);
-    if (n) doing('Testing the call', `Rebuild ${n[1]} of 60, each with the inputs disturbed`, n[1] / 60);
+    if (n) doing('Testing the call', `Rebuild ${n[1]} of 60.`, n[1] / 60);
     else if (/^[A-Z]/.test(text) && !text.includes(':')) doing(text);
   };
   const play = await ask('rebuild', [], { say, report: (r) => watch(angles[0], r) });
@@ -534,19 +532,16 @@ $('rebuild').onclick = () => attempt(async () => {
 });
 
 function finished(play) {
-  window.madeHere = play;                              // viewer.js reads it from here
-  $('replay').src = 'viewer.html?play=made-here';
-  $('result').textContent = play.call.title;
-  $('resultNote').textContent = play.angles === 1 ? 'Where things are across the picture is measured. How far away they are is a guess, so there is no call.' : play.call.confidence;
-  go('done');
+  go('clip');
+  replay.present(play, true);
 }
 $('improve').onclick = ready;
 $('fix').onclick = () => { if (now.follow) ready(); else field(); };
 
 function restart() {
   reading++; angles = []; now = clip = null;
-  $('replay').src = 'viewer.html';
   go('clip');
+  if (document.body.classList.contains('own')) replay.present(story);
 }
 for (const b of document.querySelectorAll('.again')) b.onclick = restart;
 
@@ -557,10 +552,10 @@ $('cancel').onclick = () => {
 };
 
 // ---- ways in ----
-for (const id of ['pick', 'moreFile']) $(id).onchange = (e) => { const [file] = e.target.files; e.target.value = ''; choose(file); };
+for (const id of ['pick', 'moreFile', 'otherFile']) $(id).onchange = (e) => { const [file] = e.target.files; e.target.value = ''; choose(file); };
 addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('over'); });
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('over'); });
-addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('over'); if (['clip', 'ready', 'stopped', 'done'].includes(step)) choose(e.dataTransfer.files[0]); });
+addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('over'); if (['clip', 'ready', 'stopped'].includes(step)) choose(e.dataTransfer.files[0]); });
 
 $('sample').onclick = () => attempt(async () => {
   supported();
@@ -576,4 +571,16 @@ $('sample').onclick = () => attempt(async () => {
   $('rebuild').click();
 });
 
-if (matchMedia('(pointer: coarse)').matches) $('caption').textContent = 'Showing now: a real dive, rebuilt from four broadcast angles. Swipe sideways to turn it.';
+// ---- the replay behind it all ----
+let story, share = 0;
+const risen = setInterval(() => { share += (0.94 - share) * .08; $('loading').style.setProperty('--share', share); }, 100);
+replay.start().then((play) => {
+  story = play;
+  $('loading').style.setProperty('--share', 1);
+  setTimeout(() => { replay.open(); for (const s of document.querySelectorAll('.screen')) screens.observe(s); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 350);
+}).catch((e) => {
+  console.error(e);
+  $('loading').className = 'failed';
+  $('loading').firstElementChild.textContent = /webgl/i.test(e.message) ? 'This browser has 3D graphics switched off.' : /play/.test(e.message) ? e.message : 'The replay did not load. Try again.';
+}).finally(() => clearInterval(risen));
+const screens = new IntersectionObserver((seen) => { for (const s of seen) if (s.isIntersecting) replay.chapter([...document.querySelectorAll('.screen')].indexOf(s.target)); }, { threshold: .55 });

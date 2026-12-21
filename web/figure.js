@@ -1,10 +1,10 @@
 // A player figure that takes on 26 measured joints per moment. The mesh is only the look (assets/body.json,
 // made by tools/make_body.py); every bone is placed straight from the measured joints, nothing is animated.
 import * as THREE from './vendor/three.module.js';
+import { mergeVertices } from './vendor/BufferGeometryUtils.js';
 
 export const JOINTS = ('nose eye_l eye_r ear_l ear_r shoulder_l shoulder_r elbow_l elbow_r wrist_l wrist_r hip_l hip_r ' +
   'knee_l knee_r ankle_l ankle_r head_top neck pelvis toe_l toe_r small_toe_l small_toe_r heel_l heel_r').split(' ');
-const GUESS = new THREE.Color('#f2a900');
 
 // bone -> the measured joints it depends on; a bone counts as guessed when its worst joint does.
 const NEEDS = { pelvis: ['hip_l', 'hip_r'], belly: ['pelvis', 'neck'], chest: ['shoulder_l', 'shoulder_r'], neck: ['neck', 'head_top'], head: ['neck', 'head_top'] };
@@ -53,9 +53,43 @@ function bones(j, left) {
   return out;
 }
 
+/** The same shape with its facets smoothed over. */
+function round(geometry) {
+  const g = geometry.clone();
+  for (const k of Object.keys(g.attributes)) if (k !== 'position') g.deleteAttribute(k);
+  const smooth = mergeVertices(g, 1e-3);
+  smooth.computeVertexNormals();
+  return smooth;
+}
+
+/** The body model is barefoot. This swaps each foot for a shoe drawn round its outline, moved by the same bone. */
+export function shod(body) {
+  const part = body.parts.indexOf('shoe'), from = 3 * body.groups.slice(0, part).reduce((a, b) => a + b, 0), faces = body.faces.slice(from, from + 3 * body.groups[part]);
+  const out = { ...body, positions: [...body.positions], skin: [...body.skin], weights: [...body.weights] }, made = [], RINGS = 16, ROUND = 20;
+  for (const side of 'lr') {
+    const spots = [...new Set(faces)].map((i) => body.positions.slice(3 * i, 3 * i + 3)).filter((p) => (p[0] > 0) === (side === 'l'));
+    const ends = [Math.min(...spots.map((p) => p[2])) - 60, Math.max(...spots.map((p) => p[2])) + 90], sole = Math.min(...spots.map((p) => p[1])) - 70;
+    const first = out.positions.length / 3, bone = body.bones.indexOf(`foot_${side}`);
+    for (let r = 0; r < RINGS; r++) {
+      const u = r / (RINGS - 1), z = ends[0] + u * (ends[1] - ends[0]), near = spots.filter((p) => Math.abs(p[2] - z) < 260);
+      const x0 = Math.min(...near.map((p) => p[0])) - 45, x1 = Math.max(...near.map((p) => p[0])) + 45, top = Math.max(...near.map((p) => p[1])) + 45;
+      const close = Math.sqrt(Math.max(0.02, 1 - (2 * u - 1) ** 8)), mid = (x0 + x1) / 2;                          // rounded off at heel and toe
+      for (let k = 0; k < ROUND; k++) {
+        const a = 2 * Math.PI * k / ROUND, c = Math.cos(a), s = Math.sin(a), square = (v, e) => Math.sign(v) * Math.abs(v) ** e;
+        out.positions.push(Math.round(mid + close * (x1 - x0) / 2 * square(c, 0.75)), Math.round((sole + top) / 2 + (s < 0 ? 1 : close) * (top - sole) / 2 * square(s, s < 0 ? 0.35 : 0.85)), Math.round(z));
+        out.skin.push(bone, 0, 0); out.weights.push(255, 0, 0);
+        if (r) { const p = first + (r - 1) * ROUND, q = (k + 1) % ROUND; made.push(p + k, p + q, p + ROUND + k, p + q, p + ROUND + q, p + ROUND + k); }
+      }
+    }
+    for (const r of [0, RINGS - 1]) for (let k = 1; k < ROUND - 1; k++) { const p = first + r * ROUND; made.push(p, ...(r ? [p + k, p + k + 1] : [p + k + 1, p + k])); }
+  }
+  out.faces = [...body.faces.slice(0, from), ...made, ...body.faces.slice(from + faces.length)];
+  out.groups = body.groups.map((n, i) => (i === part ? made.length / 3 : n));
+  return out;
+}
+
 export class Figure {
-  constructor(body, helmet, colors, need) {
-    this.need = need;                                  // cameras that must see a joint for it to count as measured
+  constructor(body, helmet, colors) {
     this.names = body.bones;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(body.positions.map((x) => x / 1e4), 3));
@@ -69,10 +103,10 @@ export class Figure {
     body.groups.forEach((count, i) => { g.addGroup(at, count * 3, i); at += count * 3; });
 
     this.guess = { value: new Float32Array(this.names.length) };
-    this.materials = body.parts.map((part) => this.material(colors[part], part === 'shoe' ? 0.4 : 0.85));
+    this.materials = body.parts.map((part) => this.material(colors[part], part === 'shoe' ? 0.4 : part === 'skin' ? 0.55 : 0.85, part === 'jersey' ? 0.011 : part === 'pants' ? 0.006 : 0));
     this.mesh = new THREE.SkinnedMesh(g, this.materials);
     this.mesh.frustumCulled = false;
-    this.mesh.castShadow = true;
+    this.mesh.castShadow = this.mesh.receiveShadow = true;
     this.bones = this.names.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; this.mesh.add(b); return b; });
     this.mesh.bind(new THREE.Skeleton(this.bones, this.names.map(() => new THREE.Matrix4())), new THREE.Matrix4());
 
@@ -87,8 +121,9 @@ export class Figure {
     shell.traverse((o) => {
       if (!o.isMesh) return;
       const dark = o.material.color.getHSL({}).l < 0.05;
-      o.material = new THREE.MeshStandardMaterial({ color: dark ? '#22262b' : colors.helmet, roughness: 0.35, transparent: true });
-      o.castShadow = true;
+      o.material = new THREE.MeshStandardMaterial({ color: dark ? '#161616' : colors.helmet, roughness: 0.35, transparent: true });
+      o.geometry = round(o.geometry);
+      o.castShadow = o.receiveShadow = true;
       this.helmetMaterials.push(o.material);
     });
     shell.scale.setScalar(0.275);
@@ -99,21 +134,37 @@ export class Figure {
     this.joints = Object.fromEntries(JOINTS.map((k) => [k, v()]));
   }
 
-  material(color, roughness) {
+  material(color, roughness, folds) {
     const m = new THREE.MeshStandardMaterial({ color, roughness, transparent: true });
-    m.onBeforeCompile = (s) => {                    // guessed body parts get amber stripes
+    m.onBeforeCompile = (s) => {                    // guessed body parts fade to a plain grey
       s.uniforms.guess = this.guess;
-      s.vertexShader = `uniform float guess[${this.names.length}];\nvarying float vGuess;\n` + s.vertexShader.replace('#include <skinning_vertex>',
-        '#include <skinning_vertex>\nvGuess = skinWeight.x * guess[int(skinIndex.x)] + skinWeight.y * guess[int(skinIndex.y)] + skinWeight.z * guess[int(skinIndex.z)];');
-      s.fragmentShader = 'varying float vGuess;\n' + s.fragmentShader.replace('#include <color_fragment>',
-        `#include <color_fragment>\nfloat stripe = step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 9.0));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${GUESS.r.toFixed(3)}, ${GUESS.g.toFixed(3)}, ${GUESS.b.toFixed(3)}), step(0.5, vGuess) * stripe);`);
+      s.vertexShader = `uniform float guess[${this.names.length}];\nvarying float vGuess;\nvarying vec3 vCloth;\n` + s.vertexShader.replace('#include <skinning_vertex>',
+        '#include <skinning_vertex>\nvCloth = position;\nvGuess = skinWeight.x * guess[int(skinIndex.x)] + skinWeight.y * guess[int(skinIndex.y)] + skinWeight.z * guess[int(skinIndex.z)];');
+      s.fragmentShader = `varying float vGuess;
+        varying vec3 vCloth;
+        float h3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+        float n3(vec3 p) {
+          vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          vec2 o = vec2(0, 1);
+          return mix(mix(mix(h3(i), h3(i + o.yxx), f.x), mix(h3(i + o.xyx), h3(i + o.yyx), f.x), f.y),
+                     mix(mix(h3(i + o.xxy), h3(i + o.yxy), f.x), mix(h3(i + o.xyy), h3(i + o.yyy), f.x), f.y), f.z);
+        }
+        float cloth(vec3 p) { p += 0.06 * n3(p * 9.0); return abs(n3(p * vec3(11, 19, 11)) - 0.5) + 0.35 * abs(n3(p * vec3(31, 43, 31)) - 0.5); }
+      ` + s.fragmentShader.replace('#include <normal_fragment_maps>', !folds ? '#include <normal_fragment_maps>' : `#include <normal_fragment_maps>
+        {                                           // folds in the cloth: shading only, the shape is untouched
+          float high = cloth(vCloth) * ${folds.toFixed(4)};
+          vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx);
+          float det = dot(sx, r1);
+          normal = normalize(abs(det) * normal - sign(det) * (dFdx(high) * r1 + dFdy(high) * r2));
+        }`).replace('#include <color_fragment>',
+        '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.068, 0.066), vGuess);');
     };
+    m.customProgramCacheKey = () => `folds ${folds}`;
     return m;
   }
 
-  /** points: 26 x [x, y, z] in scene space; seen: cameras per joint; ball: where the holding hand reaches, or null. */
-  pose(points, seen, ball) {
+  /** points: 26 x [x, y, z] in scene space; guess: 0 to 1 per joint, how much of it is a guess; ball: where the holding hand reaches, or null. */
+  pose(points, guess, ball) {
     const j = this.joints;
     JOINTS.forEach((k, i) => j[k].fromArray(points, 3 * i));
     delete j.finger_l; delete j.finger_r;
@@ -128,7 +179,7 @@ export class Figure {
       const stretch = now[b][1] ? now[b][1] / this.rest[b][1] : size;
       const thick = b === 'head' || b === 'neck' ? 1.05 : size;
       this.bones[i].matrix.copy(now[b][0]).scale(new THREE.Vector3(thick, b === 'head' ? 1.05 : stretch, thick)).multiply(this.unrest[b]);
-      this.guess.value[i] = Math.min(...NEEDS[b].map((k) => seen[JOINTS.indexOf(k)])) < this.need ? 1 : 0;
+      this.guess.value[i] = Math.max(...NEEDS[b].map((k) => guess[JOINTS.indexOf(k)]));
     });
     this.helmet.matrix.copy(this.bones[this.names.indexOf('head')].matrix);
     this.mesh.updateMatrixWorld(true);
