@@ -15,7 +15,7 @@ The models are only the look. Positions and poses come from the measurements.
 
 ## Code in `web/vendor/`
 
-[three.js](https://threejs.org) r187, © three.js authors, [MIT](web/vendor/three.LICENSE). Only import paths were changed.
+[three.js](https://threejs.org) r187, © three.js authors, [MIT](web/vendor/three.LICENSE). Only import paths were changed, and `tools/slim_vendor.py` removed comments and indentation from three of the files.
 
 ## Website engine in `web/engine/`
 

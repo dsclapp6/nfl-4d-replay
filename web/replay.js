@@ -4,6 +4,7 @@ import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { Figure, JOINTS, shod } from './figure.js';
+import { margin } from './margin.js';
 import { buildField, buildLights, buildPylon, placeStadium } from './field.js';
 
 const $ = (id) => document.getElementById(id);
@@ -166,7 +167,7 @@ function set(next) {
 
   const call = play.angles === 1 ? 'One angle, approximate.' : WORDS[play.call.title] ?? play.call.title;
   $('verdict').textContent = call;
-  $('margin').textContent = play.angles === 1 ? '' : play.call.margin ?? '';
+  $('margin').textContent = play.angles === 1 ? '' : margin(play.call);
   $('time').style.setProperty('--spot', `${share(key)}`);
   resize();
   at = first;
