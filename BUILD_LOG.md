@@ -138,6 +138,16 @@ Amber stripes used to mark guessed body parts, and they looked like a glitch. Th
 
 The first load was about 960 kB. A third of that was the 3D library, much of it comments meant for programmers. Removing them brought the load to about 770 kB, and a finished frame came out identical, pixel for pixel.
 
+### A sample that ends in a call
+
+The opening replay ends in "Too close", and so did the first sample. A visitor could try the site twice and never see it decide anything. The rules weren't the problem, so the sample changed and they didn't.
+
+The new sample is the same dive moved 1 meter infield, a clear touchdown. Moving it wasn't enough. The program still held back, because the trailing foot was hidden from both pretend cameras for a moment. They were moved, and a third was added.
+
+Next, a few rebuilds couldn't find a step at all. The dive was measured from real footage, and its planted feet slid and floated by a few centimeters. In the sample they now stay still, on the ground. That version was called a touchdown in Firefox and WebKit but not in Chromium, so it was thrown out. Closer camera views, which measure the field better, settled it: Chromium, Firefox and WebKit now all say touchdown, in 62 of 63 rebuilds. The truth is 102 cm inside, and they measure 89 to 123 cm.
+
+The real dive still opens the page, and it is still too close to call.
+
 ### Was it a touchdown? (still open)
 
 Half of the question has an answer. The ball reached the pylon before anything touched down out of bounds in every rebuild, by about a tenth of a second. The free hand was still in the air.

@@ -22,12 +22,12 @@ This covers the 17 dives that `python -m replay4d.dives` rebuilds. In three of t
 
 ## The website
 
-The sample play is computer-made and filmed by two pretend cameras, so the truth is known.
+The sample play is computer-made and filmed by three pretend cameras, so the truth is known. It is the real dive moved 1 m infield, with each planted foot held still on the ground: a clean touchdown, with the nearest shoe edge 102 cm inside the sideline.
 
 | Test | Result |
 |---|---|
-| Sample play, two angles | Ball typically 4.0 cm off, joints 5.6 cm. The call is undetermined |
-| Sample play, one angle | Joints typically 14 to 15 cm off, ball 14 to 44 cm |
-| Page against the same code on a desktop, same frames | Joints differ by 0.3 cm typically, ball by 1.1 cm |
+| Sample play, three angles, in Chromium, Firefox and WebKit | Called a touchdown in all three, by 62 of 63 rebuilds. Foot measured 89 to 123 cm inside. Joints typically 6 cm off, ball 4 to 5 cm |
+| Sample play, one angle at a time | Joints typically 13 to 35 cm off, ball 16 to 50 cm. No call is made from one angle |
+| Page against the same code on a desktop, same frames (measured on the earlier sample) | Joints differ by 0.3 cm typically, ball by 1.1 cm |
 | 6 single broadcast angles it was not tuned on | 2 rebuilt (also confirmed on the page itself), 4 stopped with a reason |
 | 2 pairs of broadcast angles it was not tuned on | Both stopped, because the angles did not agree well enough |

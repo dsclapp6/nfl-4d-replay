@@ -379,15 +379,21 @@ import tempfile
 import zipfile
 import cv2
 from replay4d import autofield, single, video
-from tools import pack_web
+from tools import pack_web, record_sample
 root = Path(__file__).parent
 with zipfile.ZipFile(pack_web.ZIP) as z:
     assert {n: z.read(n) for n in z.namelist()} == pack_web.sources(), "web/replay4d.zip is old: run python tools/pack_web.py"
 shot = next(s for s in json.loads((root / "web/sample/sample.json").read_text()) if s["file"] == "live.mp4")
 film = [cv2.resize(f, (640, 360), interpolation=cv2.INTER_AREA) for f in video.read_all(root / "web/sample/live.mp4")]
-truth = json.loads((root / "web/plays/pylon-dive-play-a.json").read_text())
+truth = record_sample.sample_play()
 when = truth["t"][0] + np.arange(truth["n"]) * (truth["t"][1] - truth["t"][0])
 true_at = lambda A, t: np.stack([np.interp(t, when, a) for a in np.reshape(A, (truth["n"], -1)).T], 1)
+late = np.arange(152, 181, 0.05)                     # the sample must really be the touchdown the page calls
+crossed = call.ball_scores(late, true_at(truth["ball"], late), np.ones(len(late), bool))[0]
+bodies = true_at(truth["people"][0]["joints"], late).reshape(len(late), 26, 3) / 1000
+assert call.leaves_bounds(late, bodies, late[0])[0] > crossed + 2
+toes = bodies[late < crossed][:, [J["toe_l"], J["toe_r"], J["small_toe_l"], J["small_toe_r"]]]
+assert (toes[..., 2] < 0.05).any() and toes[toes[..., 2] < 0.05][:, 1].min() > 0.9
 from replay4d import browser                         # last: it points video.py at pictures in memory
 with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
     browser.HOME = Path(folder) / "play"
@@ -411,8 +417,13 @@ with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.Stri
     depth = np.einsum("nk,njk->nj", P[:, 2, :3], X) / np.linalg.norm(P[:, 2, :3], axis=1)[:, None]
     depth = (depth - depth[:, [J["hip_l"], J["hip_r"]]].mean(1, keepdims=True))[:, single.OURS]
     t, Y, seen = single.rebuild(sync.Shot(browser.HOME / "a"), kp, np.full(kp.shape[:2], 0.9), frames, depth, np.zeros(len(frames)), 1)
-    gap = np.linalg.norm(np.stack([np.interp(frames, t, y) for y in Y.reshape(len(t), -1).T], 1).reshape(X.shape) - X, axis=2)
-    assert np.median(gap) < 0.08, np.median(gap)     # m: one camera, with the depth network's answer perfect
+    gap = np.stack([np.interp(frames, t, y) for y in Y.reshape(len(t), -1).T], 1).reshape(X.shape) - X
+    moved = np.median(gap, 1)
+    view = X.mean(1) - np.array([-np.linalg.solve(p[:, :3], p[:, 3]) for p in P])
+    view /= np.linalg.norm(view, axis=1)[:, None]
+    along = (moved * view).sum(1)
+    off = [np.median(np.linalg.norm(e, axis=-1)) for e in (gap - moved[:, None], moved - along[:, None] * view, along[:, None])]
+    assert off[0] < 0.03 and off[1] < 0.02 and off[2] < 0.12, off       # m: pose, place across the view, distance. One zoomed-in camera is weak on distance
 
 #     What it must refuse: a runner that the cameras do not agree on.
 ball_seen, all_seen = np.ones(20), np.full((20, 26), 2)

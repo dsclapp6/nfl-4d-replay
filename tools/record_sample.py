@@ -1,34 +1,38 @@
-"""Make the website's sample clips: the included replay, filmed on the 3D field by two pretend cameras.
+"""Make the website's sample clips: the included dive, moved infield, filmed on the 3D field by pretend
+cameras.
 
     python tools/record_sample.py            then leave the browser tab it opens in front
 
-Writes web/sample/live.mp4 and slow.mp4, and sample.json with the marks a visitor would set, each a pixel or so off.
-Both clips are computer drawings, and where everything is in them is known.
+Writes live.mp4, slow.mp4 and front.mp4 to web/sample, and sample.json with the marks a visitor would set, each a pixel
+or so off.
+The clips are computer drawings, and where everything is in them is known. The real dive is too close to call. Here every
+step is INFIELD further from the sideline, and a foot that is down stays put, so this one is a clean touchdown.
 """
 import io
 import json
 import subprocess
 import sys
 from pathlib import Path
-import imageio_ffmpeg
 import numpy as np
-from PIL import Image
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
-from record_demo import ROOT, film  # noqa: E402
-from replay4d import corner, geom  # noqa: E402
+from replay4d import call, corner, geom  # noqa: E402
+from replay4d.people import J, JOINTS  # noqa: E402
 
+ROOT = Path(__file__).resolve().parent.parent
 SIZE, SMALL, FPS = (960, 540), (640, 360), 30       # filmed at SIZE; the page works at SMALL
 WHEN = (152, 181)                                   # live frames of the play
-CAMERAS = {"live": dict(at=(4.5, -12, 4.5), aim=(1.2, 0.2, 0.6), f=1700, rate=1, yards=3),
-           "slow": dict(at=(-5.5, -8, 2.2), aim=(0.7, 0.1, 0.6), f=1500, rate=4, yards=3)}
+INFIELD = 1.0                                       # m
+CAMERAS = {"live": dict(at=(4.5, -12, 4.5), aim=(1.6, 0.6, 0.7), f=2300, rate=1, yards=3),
+           "slow": dict(at=(9, -5, 4), aim=(1.6, 0.7, 0.8), f=1500, rate=4, yards=3),
+           "front": dict(at=(-5.5, -8, 2.2), aim=(1.4, 0.6, 0.7), f=2000, rate=3, yards=3)}
 PAGE = """<style>body > :not(canvas) { display: none !important } canvas { width: %dpx !important; height: %dpx !important; position: static !important }</style>
 <script>
 const load = window.fetch;                          // as filmed: nothing is marked as guessed, and the marks are where browser.py expects them
 window.fetch = async (url, o) => {
   const r = await load(url, o);
   if (!String(url).startsWith('plays/')) return r;
-  const play = await r.json();
+  const play = %s;
   play.ballSeen.fill(4); play.people.forEach((p) => p.seen.fill(4)); play.offset = %s; play.pylonHit = null;
   return new Response(JSON.stringify(play));
 };
@@ -52,6 +56,24 @@ document.body.textContent = 'Recorded. You can close this tab.';
 </script>"""
 
 
+def sample_play():
+    play = json.loads((ROOT / "web/plays/pylon-dive-play-a.json").read_text())
+    t = play["t"][0] + np.arange(play["n"]) * (play["t"][1] - play["t"][0])
+    X = np.reshape(play["people"][0]["joints"], (play["n"], len(JOINTS), 3)) / 1000
+    for side in "lr":                                # the measured feet slide and float a little while they are down; these don't
+        toe = X[:, J[f"toe_{side}"]].copy()
+        slow = np.linalg.norm(np.gradient(toe[:, :2], t, axis=0), axis=1) < 0.06
+        for a, b in call.stretches((toe[:, 2] < 0.12) & slow & (t > WHEN[0]) & (t < play["zero"])):
+            near = np.clip(np.arange(len(t)), a, b)
+            shift = ([*toe[a:b + 1, :2].mean(0), call.TOE_HEIGHT] - toe[near]) * np.clip(1 - np.abs(np.arange(len(t)) - near) / 6, 0, 1)[:, None]
+            for part, share in (("toe", 1), ("small_toe", 1), ("heel", 1), ("ankle", 1), ("knee", 0.5)):
+                X[:, J[f"{part}_{side}"]] += share * shift
+    X[:, :, 1] += INFIELD
+    play["people"][0]["joints"] = (1000 * X).round().astype(int).ravel().tolist()
+    play["ball"] = [[x, y + INFIELD, z] for x, y, z in play["ball"]]
+    return play
+
+
 def marks(cam, play, rng):
     """Where a careful visitor would put the dots, in the page's pixels."""
     k = SMALL[0] / SIZE[0]
@@ -69,10 +91,13 @@ def marks(cam, play, rng):
 
 
 if __name__ == "__main__":
-    play = json.loads((ROOT / "web/plays/pylon-dive-play-a.json").read_text())
+    import imageio_ffmpeg                            # here, so selfcheck.py can use sample_play() without them
+    from PIL import Image
+    from record_demo import film
+    play = sample_play()
     out, rng = ROOT / "web/sample", np.random.default_rng(0)
     out.mkdir(exist_ok=True)
-    shots = film(PAGE % (*SIZE, json.dumps(corner.OFFSET0), json.dumps(SIZE), json.dumps(list(CAMERAS.values())), WHEN[1], WHEN[0], WHEN[0]))
+    shots = film(PAGE % (*SIZE, json.dumps(play), json.dumps(corner.OFFSET0), json.dumps(SIZE), json.dumps(list(CAMERAS.values())), WHEN[1], WHEN[0], WHEN[0]))
     for i, name in enumerate(CAMERAS):
         ff = subprocess.Popen([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % SIZE, "-r", str(FPS),
                                "-i", "-", "-c:v", "libx264", "-threads", "4", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out / f"{name}.mp4")], stdin=subprocess.PIPE)
