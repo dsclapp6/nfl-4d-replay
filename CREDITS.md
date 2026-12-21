@@ -4,7 +4,7 @@ Everything listed here may be used and redistributed with this MIT-licensed proj
 
 ## 3D models in `web/assets/`
 
-The models are only the look. Positions and poses come from the measurements.
+The models are only the look. Positions and poses come from the measurements. The pictures in `demo/` and `docs/` show the same models.
 
 | File | What it is | Source and author | License | Changed |
 |---|---|---|---|---|
