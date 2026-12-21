@@ -8,7 +8,7 @@ This is a **3D drawing of a real dive**, rebuilt from four broadcast angles and 
 
 **The call is "undetermined."** The ball reached the pylon before the player touched out of bounds in all 64 rebuilds, but the step nearest the sideline landed too close to it to be sure.
 
-**[Try it in your browser](https://nfl4d.darioushclapp.com)** with your own clip or the sample, which is simulated.
+**[Try it in your browser](https://nfl4d.darioushclapp.com)** with your own clip or the sample. The sample is simulated: the same dive moved 1 meter infield, which makes it a clean touchdown, and the page calls it one.
 
 The full method has rebuilt **one real play**, and there is no surveyed answer to compare it with. The footage isn't mine to share, so only the measured positions are included here.
 
