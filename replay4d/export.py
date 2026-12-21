@@ -58,6 +58,11 @@ def explain(c, fps):
                        "out-of-bounds touch. It does not judge whether the ball was held firmly, or any foul.")
 
 
+def stands(hips, seconds):
+    """Officials, camera crews and staff stand along the sideline, and the only figure there is to draw is a player."""
+    return np.linalg.norm(hips[-1, :2] - hips[0, :2]) < 2 * seconds
+
+
 def describe(r, c, ball_seen, seens, fps):
     """The play as the viewer wants it. ball_seen, seens: how many cameras saw the ball and each person's joints."""
     t, B = r["t"], r["Xb"][:, 0]
@@ -73,7 +78,9 @@ def describe(r, c, ball_seen, seens, fps):
     people = []
     for i, (X, seen) in enumerate(zip(r["Xs"], seens)):
         there = np.flatnonzero(seen[:, [J["hip_l"], J["hip_r"], J["shoulder_l"], J["shoulder_r"]]].max(1) > 0)
-        people.append(dict(name="Ball carrier" if i == 0 else f"Player {i + 1}", role="carrier" if i == 0 else "other",
+        if i and stands(X[there][:, J["pelvis"]], np.ptp(t[there]) / fps):
+            continue
+        people.append(dict(name="Ball carrier" if i == 0 else f"Player {len(people) + 1}", role="carrier" if i == 0 else "other",
                            **{"from": int(there[0]), "to": int(there[-1])},
                            joints=np.round(1000 * X).astype(int).ravel().tolist(), seen=seen.ravel().tolist()))
     cameras = []

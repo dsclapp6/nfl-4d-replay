@@ -258,6 +258,7 @@ assert not stepping(162, 163, skim=-0.05)["doubts"]                             
 for dark, doubt in (0.8, False), (2, True):                                                  # two frames hide a tap; the time between two pictures is no doubt
     assert bool(stepping(100, 101, 162, dark=dark)["doubts"]) == doubt, dark
 import shutil, subprocess                                                                   # the words beside the big call (web/margin.js)
+from replay4d import export
 from replay4d.export import explain
 cases = [("touchdown", [0.05, 0.2], None, 0, "Foot at least 5 cm inside"),
          ("undetermined", [-0.09, 0.26], None, 0, "Foot between 9 cm out and 26 cm in"),
@@ -376,6 +377,7 @@ assert np.allclose(body.ball_acceleration(t, fall, 30), (9.81, 0), atol=1e-6)
 import contextlib
 import io
 import tempfile
+from unittest import mock
 import zipfile
 import cv2
 from replay4d import autofield, single, video
@@ -427,6 +429,15 @@ with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.Stri
 
 #     What it must refuse: a runner that the cameras do not agree on.
 ball_seen, all_seen = np.ones(20), np.full((20, 26), 2)
+
+# A clip the visitor opened and left must not get into the next rebuild, and people standing at the sideline are not drawn.
+with tempfile.TemporaryDirectory() as folder, mock.patch.object(browser, "HOME", Path(folder)), mock.patch.object(browser, "one_angle", lambda name, *_: name):
+    browser.films.update(left=[], sample=[])
+    browser.rates.update(left=1.0, sample=4.0)
+    assert browser.rebuild(["sample"], None, None, None) == "sample" and list(browser.films) == ["sample"], "a clip left behind gets into the rebuild"
+    browser.films.clear(), browser.rates.clear()
+walk = np.linspace(0, 1, 50)[:, None] * [1.0, 0, 0]
+assert export.stands(walk, 1) and not export.stands(5 * walk, 1), "a bystander is told from a runner by how far they get"
 assert browser.confirmed(all_seen, ball_seen, 2) == 1 and browser.confirmed(all_seen - 1, ball_seen, 2) == 0 == browser.confirmed(all_seen, 0 * ball_seen, 2)
 assert browser.confirmed(np.where(np.arange(20)[:, None] < 10, 2, 1) * np.ones((1, 26)), ball_seen, 2) < browser.CONFIRMED
 clocks = dict(a=1)

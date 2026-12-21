@@ -148,6 +148,11 @@ Next, a few rebuilds couldn't find a step at all. The dive was measured from rea
 
 The real dive still opens the page, and it is still too close to call.
 
+### Two faults a visitor found
+
+- **"Can't rebuild this one."** Someone opened a clip of their own, left it halfway, then pressed the sample. The page kept the abandoned clip and tried to rebuild it along with the sample. Every earlier test had started from a fresh page. The page now tells the engine exactly which clips belong to the play.
+- **The man in the background.** He was a sideline official, drawn as a player in a helmet, along with two staff. Anyone who covers less than two metres per second over the play is now left out.
+
 ### Was it a touchdown? (still open)
 
 Half of the question has an answer. The ball reached the pylon before anything touched down out of bounds in every rebuild, by about a tenth of a second. The free hand was still in the air.

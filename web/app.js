@@ -534,7 +534,7 @@ $('rebuild').onclick = () => attempt(async () => {
     if (n) doing('Testing the call', `Rebuild ${n[1]} of 60.`, n[1] / 60);
     else if (/^[A-Z]/.test(text) && !text.includes(':')) doing(text);
   };
-  const play = await ask('rebuild', [], { say, report: (r) => watch(angles[0], r) });
+  const play = await ask('rebuild', [angles.map((a) => a.name)], { say, report: (r) => watch(angles[0], r) });
   finished(play);
 });
 

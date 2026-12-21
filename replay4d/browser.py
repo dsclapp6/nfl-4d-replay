@@ -207,8 +207,10 @@ def find_carrier(name, finder, report):
     return [[int(i), np.round(kp[r], 1).ravel().tolist(), np.round(score[r], 2).tolist()] for i, r in sorted(got.items())]
 
 
-def rebuild(finder, depth_net, report):
-    names = sorted(films, key=rates.get)             # the one closest to live speed sets the clock
+def rebuild(names, finder, depth_net, report):
+    for n in set(films) - set(names):                # clips the visitor opened and left
+        drop_shot(n)
+    names = sorted(names, key=rates.get)             # the one closest to live speed sets the clock
     play = dict(title="Your clip", shots={n: dict(ball=[[0, 0, 0]], ball_half=[1, 1]) for n in names})      # ball_half: it was the ball itself that was marked
     (HOME / "play.json").write_text(json.dumps(play))
     return one_angle(names[0], depth_net, report) if len(names) == 1 else several(finder, rates[names[0]])
