@@ -24,7 +24,7 @@ body:not([data-act="load"]) #loading { opacity: 0; }
 [data-act="load"] :is(#view, #transport, .words) { opacity: 0; }
 
 /* The page: words over the field. Drags pass through to the replay. */
-#show { position: relative; pointer-events: none; }
+#show { position: relative; pointer-events: none; overflow-x: clip; }   /* the call lands from 1.35 times its size: without this a phone widens the whole page to fit it, marking tool included */
 #show :is(button, .button, input) { pointer-events: auto; }
 .screen::before { content: ""; position: absolute; inset: 0 45% 0 0; background: linear-gradient(90deg, rgb(8 7 6 / .72), transparent); }
 .screen { position: relative; height: 100svh; min-height: 560px; padding: clamp(28px, 7vh, 84px) var(--edge) 150px; scroll-snap-align: start; }
@@ -94,6 +94,7 @@ footer { position: relative; z-index: 3; display: flex; flex-wrap: wrap; gap: 12
 .handle::after { content: ""; position: absolute; inset: 22px; background: currentColor; }
 .handle span { pointer-events: none; position: absolute; left: 42px; top: 11px; font: 600 17px/26px "Sofia Sans", sans-serif; white-space: nowrap; text-shadow: 0 1px 2px #000, 0 0 1px #000; }
 .handle.flip span { left: auto; right: 42px; }
+.handle, #loupe { z-index: 1; }                /* on a small phone a dot can lie under Zoom in, and must still be grabbed */
 .handle:active { cursor: grabbing; } .handle:active span { opacity: 0; }
 .handle.ghost::before { border-style: dashed; }
 #scrubber { grid-row: 2; display: flex; align-items: center; gap: 14px; padding: 14px var(--edge) 0; }
