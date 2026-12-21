@@ -134,7 +134,7 @@ Real clips were humbling. Out of six single broadcast angles it had never seen, 
 
 The first page explained too much. Now it opens on the dive at real speed, stops time as the ball meets the pylon, and swings the camera round it. Then the visitor takes over. The call is one big word with the margin beside it.
 
-Amber stripes used to mark guessed body parts, and they looked like a glitch. Those parts are now faded grey.
+Amber stripes used to mark guessed body parts, and they looked like a glitch. Those parts are now faded gray.
 
 The first load was about 960 kB. A third of that was the 3D library, much of it comments meant for programmers. Removing them brought the load to about 770 kB, and a finished frame came out identical, pixel for pixel.
 
