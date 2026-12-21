@@ -41,7 +41,7 @@ For everything else, install the libraries first: `python3 -m venv .venv && sour
 | `python -m replay4d.dives` | Rebuilds 17 pretend dives whose answer is known and makes the call |
 | `python -m replay4d.synthetic` | Simulates a pass near the sideline, with air drag, and makes the call |
 | `python -m replay4d.synthetic --sync-ms 5` | The same with cameras 5 ms out of step |
-| `python tools/plant_faults.py` | Breaks the code in 46 ways, one at a time, and counts how many the self-check notices |
+| `python tools/plant_faults.py` | Breaks the code in 47 ways, one at a time, and counts how many the self-check notices |
 | `python -m replay4d.get_models` | Downloads the two networks needed for your own clips (280 MB) |
 
 ### The website
@@ -83,9 +83,11 @@ Check the `.overlay.jpg` pictures it saves next to the clips. If the drawn lines
 | Simulated pass, cameras 5 ms out of step | 5 cm inside | 5.0 ± 7.1 cm, too close to call |
 | 12 pretend dives, 4 cameras each, joints as noisy as a network's | 4 touchdowns, 8 not | **8 right, 0 wrong, 4 undetermined** |
 | 5 more with a step before the last one, 3 of them stepping out there | 2 touchdowns, 3 not | **4 right, 0 wrong, 1 undetermined** |
+| 90 where a foot taps out of bounds while hidden from every camera, for 1 to 5 frames | No touchdown | **0 called a touchdown** |
+| 40 clean touchdowns, last step 20 to 32 cm inside, the one before 8 to 35 cm | Touchdown | **31 called**, 9 undetermined |
 | Drawn play: 3 cameras filmed it, 8 plays, from video to ball path | Ball at the goal line | Off by 1.2 cm downfield, 0.5 cm sideways and 0.6 cm in height typically; 2.5 cm at worst |
 
-In three of the undetermined dives, a hand lands out of bounds a moment before the ball arrives. Between 39 and 59 of 64 rebuilds got that right, and a call needs 61. The other two are true touchdowns. In one the foot lands only 12 cm inside: 57 of 64 said touchdown. In the other the trailing toe drags close to the line: 41 of 64 said touchdown, and in 18 the program could not rule out a touch out of bounds. These dives test the clocks, the bodies and the call, but not the networks or the marking of the field.
+In three of the undetermined dives, a hand lands out of bounds a moment before the ball arrives. Between 39 and 59 of 64 rebuilds got that right, and a call needs 61. The other two are true touchdowns. In one the foot lands only 12 cm inside: 57 of 64 said touchdown. In the other the trailing toe drags close to the line: 41 of 64 said touchdown, and in 18 the program could not rule out a touch out of bounds. These dives test the clocks, the bodies and the call, but not the networks or the marking of the field. The script for the 90 hidden taps and 40 clean touchdowns is not in this repo; the self-check covers the rule itself.
 
 **The website.** The sample play is computer-made and filmed by two pretend cameras, so the truth is known.
 
@@ -106,6 +108,7 @@ In three of the undetermined dives, a hand lands out of bounds a moment before t
 | How much of the ball carrier did two or more cameras see? | 49% of joint positions. The rest are shown in faded grey |
 | Did the ball reach the pylon before anything landed out? | Yes in 64 of 64 rebuilds, by 76 to 113 ms |
 | Was the step nearest the sideline inside it? | In 58 of 64 rebuilds, from 9 cm out to 26 cm in |
+| Could a foot have touched out while no camera saw it? | Can't be ruled out in 25 of 64 rebuilds. The left foot is unseen for about 2.6 frames, two strides before the dive. It is about a meter inside, so this is probably needless caution |
 | A real play with a surveyed answer | **Not tested** |
 
 - The simulated pass shares only the camera geometry with the real dive. Its ±1.4 cm says nothing about the dive, whose own uncertainty is the spread in the second table.
@@ -113,7 +116,7 @@ In three of the undetermined dives, a hand lands out of bounds a moment before t
 - In the distant shots, ball and glove are one blob. Its middle trails the front of the ball by up to about 10 cm. The disturbed rebuilds include that doubt.
 - Agreement between cameras is not proof. A mistake shared by all of them would not show up.
 - I changed how steps are measured and which ones count, and the number of rebuilds, after seeing results. The share that must agree stayed at 95%. The [build log](BUILD_LOG.md) has the results before and after.
-- **The call covers only the part of the run the cameras saw**: the ball, every step in view and the first touch out of bounds. If a foot near the sideline was hidden, or stopped too briefly to judge, that counts as doubt, never as "in". The call does not judge whether the ball was held firmly, or any foul.
+- **The call covers only the part of the run the cameras saw**: the ball, every step in view and the first touch out of bounds. If a runner near the sideline has a foot that no camera sees for 1.5 frames (50 ms) or more, or that stops too briefly to judge, that counts as doubt, never as "in". **A shorter tap can still be missed:** in 24 more dives, with gaps under 1.5 frames, one 17 ms tap out of bounds was called a touchdown. The call does not judge whether the ball was held firmly, or any foul.
 - The way the ball points is drawn, not measured. So are the pylon's fall, fingers and faces.
 - Only plays at a goal-line corner work, because finding the cameras relies on the pylon and the lines around it.
 - Marking the field and the ball is still done by hand. Some settings fit this play only, such as the colors used to find the ball and the area where the TV graphics sit.

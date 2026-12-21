@@ -230,8 +230,8 @@ toes = [J["toe_l"], J["small_toe_l"]]
 out_at = np.array([[3.5, -0.10, 0.03], [3.5, -0.14, 0.03]])
 
 
-def stepping(down, up, blind=None, skim=0.0):
-    """What the rebuild says when the left foot is down out of bounds from `down` to `up`, unseen from `blind` on."""
+def stepping(down, up, blind=None, skim=0.0, dark=4):
+    """What the rebuild says when the left foot is down out of bounds from `down` to `up`, unseen for `dark` frames from `blind` on."""
     X, views = step.copy(), {}
     away = np.maximum(np.maximum(down - times, times - up), 0)[:, None, None]
     X[:, toes] = out_at + away * [0.2, 0, 0.1]
@@ -242,7 +242,7 @@ def stepping(down, up, blind=None, skim=0.0):
         at = np.stack([np.interp(timing[q.name].live(f), times, X[:, j, k]) for j in range(26) for k in range(3)], 1).reshape(-1, 26, 3)
         uv, w[:] = geom.project(q.P[0], at.reshape(-1, 3))[0].reshape(-1, 26, 2), 1
         if blind:
-            w[np.ix_((timing[q.name].live(f) > blind) & (timing[q.name].live(f) < blind + 4), toes)] = 0
+            w[np.ix_((timing[q.name].live(f) > blind) & (timing[q.name].live(f) < blind + dark), toes)] = 0
         views[q.name] = f, uv, w
     ball = np.c_[0.1 * (176 - times), np.full(len(times), -0.05), np.full(len(times), 0.4)]
     return call.events(times, ball, np.ones(len(times), bool), X, body.Views(shots, views), timing)
@@ -255,6 +255,8 @@ for e, why in (stepping(162, 163), "for a moment"), (stepping(162, 165, 161.5), 
     assert e["step"][1] == "toe_r" and e["step"][2] > 0 and any(why in d for d in e["doubts"]), e
     assert call.decide([e] * 20)["verdict"] == "undetermined"
 assert not stepping(162, 163, skim=-0.05)["doubts"]                                          # a foot skimming over the line
+for dark, doubt in (0.8, False), (2, True):                                                  # two frames hide a tap; the time between two pictures is no doubt
+    assert bool(stepping(100, 101, 162, dark=dark)["doubts"]) == doubt, dark
 import shutil, subprocess                                                                   # the words beside the big call (web/margin.js)
 from replay4d.export import explain
 cases = [("touchdown", [0.05, 0.2], None, 0, "Foot at least 5 cm inside"),

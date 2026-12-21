@@ -31,7 +31,7 @@ TOE_HEIGHT = 0.03      # m: the toe joint of a planted shoe, give or take TOE_OF
 TOE_OFF = 0.01
 SHORTEST_STEP = 1.5    # live frames (50 ms): a foot slowing for less is in the air; a sprinter's foot stays down 80 ms or more
 SETTLE = 0.03          # m per live frame (0.9 m/s): a foot that never moves up or down slower than this didn't touch the ground
-HIDDEN = 2.4           # live frames (80 ms): a foot out of sight for this long can have taken a step
+HIDDEN = 1.5           # live frames (50 ms) from one sighting of a foot to the next: in that time it can have touched the ground
 REACH = 1.5            # m: a foot lands no further than this to the side of the hips, with room for error
 SHOE = 0.02            # m of shoe beyond the toe joints
 AGREE = 0.95           # share of runs that must agree before a call is made
@@ -109,18 +109,19 @@ def steps(t, X, before, views, timing, height=TOE_HEIGHT):
     """Every step up to the dive, and why some may be missing: ([(moment it ends, body part, y of the shoe's outer
     edge)] in order, [doubts])."""
     found, doubts = [], []
-    seen = body.count_seen(views, timing, t, X) > 0
+    at, saw = body.sightings(views, timing, t, X)
+    start = at[saw.any(1)].min(initial=np.inf)                               # the cameras pick the player up
     near = (np.minimum(X[:, J["hip_l"], 1], X[:, J["hip_r"], 1]) < REACH) & (t < before)
-    near &= np.cumsum(seen.any(1)) > 0                                       # from the moment the cameras pick the player up
+    near &= t >= start
     for side in "lr":
         toes = [J[f"toe_{side}"], J[f"small_toe_{side}"]]
         toe = X[:, toes[0]]
         move = np.gradient(toe, t, axis=0)
         speed = np.linalg.norm(move[:, :2], axis=1)
         for a, b in stretches((toe[:, 2] < 0.12) & (speed < 0.06) & (t < before)):
-            at = [planted(views, timing, t, j, t[a], t[b], height) for j in toes]
-            judged = all(p is not None for p in at)
-            edge = float(min(p[1] for p in at) if judged else X[a:b + 1, toes, 1].min()) - SHOE
+            spots = [planted(views, timing, t, j, t[a], t[b], height) for j in toes]
+            judged = all(p is not None for p in spots)
+            edge = float(min(p[1] for p in spots) if judged else X[a:b + 1, toes, 1].min()) - SHOE
             if t[b] - t[a] < SHORTEST_STEP:
                 if edge < 0 and np.abs(move[a:b + 1, 2]).min() < SETTLE:          # out, and down rather than passing over
                     doubts.append("a foot may have touched down out of bounds for a moment")
@@ -128,8 +129,9 @@ def steps(t, X, before, views, timing, height=TOE_HEIGHT):
                 found.append((float(t[b]), f"toe_{side}", edge))
             elif near[a:b + 1].any():
                 doubts.append("a step near the sideline was not seen well enough to judge")
-        if any(t[b] - t[a] + 2 * body.STEP >= HIDDEN for a, b in stretches(near & ~seen[:, toes].any(1))):
-            doubts.append("a foot was out of sight near the sideline for long enough to take a step")
+        glimpses = np.sort(np.r_[start, at[saw[:, toes].any(1) & (at < before)], before])
+        if any(b - a >= HIDDEN and near[(t >= a) & (t <= b)].any() for a, b in zip(glimpses, glimpses[1:])):
+            doubts.append("a foot was out of sight near the sideline for long enough to touch the ground")
     return sorted(found), sorted(set(doubts))
 
 

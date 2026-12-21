@@ -369,14 +369,20 @@ def look_again(finder, films, shots, timing, t, X):
 
 # ---- the whole play -----------------------------------------------------------------------------
 
+def sightings(views, timing, t, X):
+    """The live moment of every picture, and which points it saw within 10 cm of the solution: (m,), (m, n)."""
+    found = [(float(timing[s.name].live(f)), (miss < 0.10) & (w > 0)) for s, f, miss, w in misses(views, timing, t, X)]
+    return np.array([at for at, _ in found]), np.array([saw for _, saw in found], bool).reshape(-1, X.shape[1])
+
+
 def count_seen(views, timing, t, X):
-    """How many cameras saw each point at each moment within 10 cm of the solution."""
+    """How many cameras saw each point at each moment, give or take one solved moment."""
     out = np.zeros(X.shape[:2], int)
     for s in views.shots:
         hit = np.zeros(X.shape[:2], bool)
-        for _, f, miss, w in misses(Views([s], views.seen), timing, t, X):
-            k = int(round(float(timing[s.name].live(f) - t[0]) / STEP))
-            hit[max(0, k - 1):k + 2] |= (miss < 0.10) & (w > 0)
+        for at, saw in zip(*sightings(Views([s], views.seen), timing, t, X)):
+            k = int(round((at - t[0]) / STEP))
+            hit[max(0, k - 1):k + 2] |= saw
         out += hit
     return out
 

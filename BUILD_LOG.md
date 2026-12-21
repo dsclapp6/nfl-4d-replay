@@ -82,7 +82,7 @@ The first result was bad. Even with perfect marks, some cameras drifted by 3 to 
 
 ### The self-check that missed almost everything
 
-To test the tests, faults were planted in the code one at a time. The old self-check noticed 1 of 18, a later version 5 of 25, and the next 28 of 40. Each fault that slipped through then got a check of its own, and all 40 are now noticed. The six faults added with the step fix below are noticed too. That says the checks cover these 40 mistakes, not every mistake. The self-check now also runs the drawn play, follows a pretend player and checks that the repeated rebuilds really are disturbed. Writing those checks turned up a crash: a rebuild where no camera saw the ball stopped the program instead of counting against the call.
+To test the tests, faults were planted in the code one at a time. The old self-check noticed 1 of 18, a later version 5 of 25, and the next 28 of 40. Each fault that slipped through then got a check of its own, and all 40 are now noticed. The seven faults added with the two step fixes below are noticed too. That says the checks cover these 40 mistakes, not every mistake. The self-check now also runs the drawn play, follows a pretend player and checks that the repeated rebuilds really are disturbed. Writing those checks turned up a crash: a rebuild where no camera saw the ball stopped the program instead of counting against the call.
 
 ### A step that wasn't one
 
@@ -101,6 +101,22 @@ Two kinds of doubt also count now. A foot that was out of sight near the sidelin
 At first that caution went too far. A clear touchdown came back undetermined, because in a third of the rebuilds the trailing foot swept over the sideline in the air, slowed down sideways for an instant, and was taken for a touch. A foot that touches the ground stops moving up and down. This one never did. So a short stop now counts only if the foot also settles, and that dive is a touchdown again in 64 of 64. I set that rule after seeing this dive.
 
 The caution still has a price. Two made-up touchdowns are now undetermined. In one the trailing toe really does drag close to the line. In the other the foot lands only 12 cm inside, and 57 of 64 rebuilds said touchdown where 61 are needed. Over all 17 made-up dives the score is 12 right, none wrong and 5 undetermined. The real dive didn't change: 58 of 64. None of this helps with what no camera saw. A step out of bounds before the clip starts still goes unnoticed.
+
+### The tap nobody saw
+
+The tester then hid a foot from every camera and had it tap out of bounds in the dark, for a thirtieth of a second. Two such dives came back as touchdowns, one of them in all 64 rebuilds.
+
+The program was supposed to notice a foot that goes unseen for too long. But it treated each sighting as if it lasted a little before and after the picture, so a gap of two and a half frames looked like one and a half. Now the gap runs from one real sighting to the next. That alone wasn't enough, because the longest gap allowed was still 2.4 frames. It is now 1.5.
+
+| Made-up dives, all new | Old rule | New rule |
+|---|---|---|
+| 90 hidden taps, unseen for 1 to 5 frames | 17 called a touchdown, all wrongly | 0 |
+| 24 hidden taps, unseen for 0.8 to 1.4 frames | 5 | 1 |
+| 40 clean touchdowns | 32 called | 31 called |
+
+I chose the 1.5 on the first 54 taps and 20 touchdowns, then ran the rest. The tap that still gets through lasts a sixtieth of a second, half the time between two pictures.
+
+The real dive is still undetermined, and the nearest step is still inside in 58 of 64 rebuilds. But only 36 of them now say touchdown, down from 58. The left foot goes unseen for about two and a half frames, two strides before the dive. It is about a meter inside, so it probably didn't touch out. The program doesn't try to argue that away.
 
 ### Putting it on a website
 
