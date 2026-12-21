@@ -93,6 +93,8 @@ The page needs a server that sends the headers in `web/_headers`. Without them, 
 
 ## Accuracy and limits
 
+These results are from the Python program. The website uses smaller networks, and its results are in [docs/results.md](docs/results.md#the-website).
+
 **Simulated dives.** The true answer is known because the dives are computer-made, so these are best cases.
 
 | Test | Truth | Result |

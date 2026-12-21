@@ -136,7 +136,7 @@ The first page explained too much. Now it opens on the dive at real speed, stops
 
 Amber stripes used to mark guessed body parts, and they looked like a glitch. Those parts are now faded gray.
 
-The first load was about 960 kB. A third of that was the 3D library, much of it comments meant for programmers. Removing them brought the load to about 770 kB, and a finished frame came out identical, pixel for pixel.
+The first load was about 960 kB. A third of that was the 3D library, much of it comments meant for programmers. Removing them brought the load to about 770 kB, and a finished frame came out identical, pixel for pixel. It has since grown back to about 930 kB.
 
 ### A sample that ends in a call
 
