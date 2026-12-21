@@ -1,6 +1,6 @@
 """Does the page fit a phone? Opens the site at several widths, picks a clip before and after the call appears, and
-checks that nothing scrolls sideways, that every button of the marking tool is on the screen and that the clip is big
-enough to mark.
+checks that nothing scrolls sideways, that every button of the marking tool is on the screen, that the clip is big
+enough to mark and that pressing the middle of a dot moves that dot.
 
     pip install -r requirements-demo.txt && playwright install chromium webkit
     python tools/check_page.py
@@ -23,6 +23,11 @@ OFF = """[...document.querySelectorAll('#tool :is(button:not(.handle), .button, 
   const r = b.getBoundingClientRect();
   return r.width && (r.left < 0 || r.top < 0 || r.right > %d + .5 || r.bottom > %d + .5);
 }).map((b) => b.id || b.textContent.trim())"""
+
+DOTS = """[...document.querySelectorAll('.handle')].map((d) => {
+  const r = d.getBoundingClientRect();
+  return [d.textContent, r.left + r.width / 2, r.top + r.height / 2, d === document.activeElement];
+})"""
 
 
 class Server(http.server.SimpleHTTPRequestHandler):
@@ -76,6 +81,20 @@ def main():
                     if tall < 150:
                         bad += 1
                         print(f"BAD {size[0]:5} px  the clip is only {tall:.0f} px tall")
+                    for i, name in enumerate([d[0] for d in page.evaluate(DOTS)]):
+                        before = page.evaluate(DOTS)
+                        page.mouse.move(*before[i][1:3])
+                        page.mouse.down()
+                        page.mouse.move(before[i][1] + 5, before[i][2])
+                        time.sleep(.2)
+                        after = page.evaluate(DOTS)
+                        page.mouse.move(*before[i][1:3])
+                        page.mouse.up()
+                        moved = [a[0] for a, b in zip(after, before) if abs(a[1] - b[1]) > 2]
+                        keys = [a[0] for a in after if a[3]]
+                        if moved != [name] or keys != [name]:
+                            bad += 1
+                            print(f"BAD {size[0]:5} px  pressing {name} moves {moved}, and the arrow keys move {keys}")
                     page.close()
             browser.close()
     print(f"{bad} bad" if bad else "everything fits")

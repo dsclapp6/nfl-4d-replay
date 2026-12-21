@@ -220,15 +220,22 @@ const toPicture = (e, off = [0, 0]) => {
 };
 
 function grab(h) {
-  let off = null;
-  h.el.onpointerdown = (e) => {
-    const r = h.el.getBoundingClientRect();
-    off = [r.left + 22 - e.clientX, r.top + 22 - e.clientY];
+  let held = null, off;
+  h.el.onpointerdown = (e) => {                        // dots can overlap: the nearest one takes the press, not the one on top
+    const far = (d) => { const r = d.el.getBoundingClientRect(); return [r.left + r.width / 2 - e.clientX, r.top + r.height / 2 - e.clientY]; };
+    held = handles.reduce((a, b) => (Math.hypot(...far(b)) < Math.hypot(...far(a)) ? b : a), h);
+    off = far(held);
     h.el.setPointerCapture(e.pointerId);
-    magnify(h.at);
+    held.el.classList.add('held'); held.el.focus();
+    magnify(held.at);
   };
-  h.el.onpointermove = (e) => { if (off) { h.at = toPicture(e, off); view.last = h.at; paint(); magnify(h.at); } };
-  h.el.onpointerup = h.el.onpointercancel = () => { if (off) { off = null; $('loupe').hidden = true; h.moved(h.at); } };
+  h.el.onmousedown = (e) => e.preventDefault();        // or the browser would give the arrow keys to the dot on top
+  h.el.onpointermove = (e) => { if (held) { held.at = toPicture(e, off); view.last = held.at; paint(); magnify(held.at); } };
+  h.el.onpointerup = h.el.onpointercancel = () => {
+    if (!held) return;
+    const d = held;
+    held = null; d.el.classList.remove('held'); $('loupe').hidden = true; d.moved(d.at);
+  };
   h.el.onkeydown = (e) => {
     const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (!d) return;

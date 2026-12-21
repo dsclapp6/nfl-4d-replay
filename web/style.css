@@ -95,7 +95,7 @@ footer { position: relative; z-index: 3; display: flex; flex-wrap: wrap; gap: 12
 .handle span { pointer-events: none; position: absolute; left: 42px; top: 11px; font: 600 17px/26px "Sofia Sans", sans-serif; white-space: nowrap; text-shadow: 0 1px 2px #000, 0 0 1px #000; }
 .handle.flip span { left: auto; right: 42px; }
 .handle, #loupe { z-index: 1; }                /* on a small phone a dot can lie under Zoom in, and must still be grabbed */
-.handle:active { cursor: grabbing; } .handle:active span { opacity: 0; }
+.handle:active { cursor: grabbing; } .handle.held span { opacity: 0; }
 .handle.ghost::before { border-style: dashed; }
 #scrubber { grid-row: 2; display: flex; align-items: center; gap: 14px; padding: 14px var(--edge) 0; }
 #scrubber button { width: 56px; padding: 0; font-size: 32px; }
