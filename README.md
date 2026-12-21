@@ -53,7 +53,7 @@ It works in Chrome, Firefox and Safari's engine, at phone and desktop sizes, but
 | `python tools/pack_web.py` | Packs the Python code for the page. Run it after changing anything in `replay4d/` |
 | `python tools/slim_vendor.py` | Strips comments from the three.js files, after updating them |
 | `python tools/record_sample.py` | Films the sample clips again |
-| `python tools/check_page.py` | Opens the page at phone, tablet and desktop widths and checks that nothing runs off the side. Needs `pip install -r requirements-demo.txt` and `playwright install chromium webkit` |
+| `python tools/check_page.py` | Opens the page at phone, tablet and desktop sizes and checks that nothing runs off the side and the clip is big enough to mark. Needs `pip install -r requirements-demo.txt` and `playwright install chromium webkit` |
 
 The page needs a server that sends the headers in `web/_headers`. Without them, browsers won't run it.
 

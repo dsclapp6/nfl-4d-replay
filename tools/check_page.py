@@ -1,5 +1,6 @@
 """Does the page fit a phone? Opens the site at several widths, picks a clip before and after the call appears, and
-checks that nothing scrolls sideways and that every button of the marking tool is on the screen.
+checks that nothing scrolls sideways, that every button of the marking tool is on the screen and that the clip is big
+enough to mark.
 
     pip install -r requirements-demo.txt && playwright install chromium webkit
     python tools/check_page.py
@@ -13,7 +14,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 WEB = Path(__file__).resolve().parent.parent / "web"
-SIZES = [(320, 568), (390, 844), (768, 1024), (1280, 800)]
+SIZES = [(320, 568), (390, 844), (768, 1024), (844, 390), (1280, 800)]
 GPU = ["--enable-gpu"] + ["--use-angle=metal"] * (sys.platform == "darwin")     # drawn in software, the replay freezes the page
 ACT = "document.body.dataset.act"
 WIDE = "Math.max(innerWidth, visualViewport.width, document.documentElement.scrollWidth, document.body.scrollWidth)"
@@ -71,6 +72,10 @@ def main():
                     page.evaluate("document.getElementById('moment').click()")   # even if a finger couldn't reach it
                     wait(page, STEP + " === 'field'")
                     check(page, size, when + ", field")
+                    tall = page.evaluate("(({width, height}) => Math.min(height, width * 9 / 16))(document.getElementById('film').getBoundingClientRect())")
+                    if tall < 150:
+                        bad += 1
+                        print(f"BAD {size[0]:5} px  the clip is only {tall:.0f} px tall")
                     page.close()
             browser.close()
     print(f"{bad} bad" if bad else "everything fits")
