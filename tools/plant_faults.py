@@ -50,7 +50,7 @@ FAULTS = [  # file, code, broken code, what it does
     ("call.py", "speed < 0.06", "speed < 9", "a moving foot counts as planted"),
     ("call.py", "SHORTEST_STEP = 1.5", "SHORTEST_STEP = 0", "a flicker counts as a step"),
     ("call.py", "min(found, key=lambda s: s[2])", "found[-1]", "only the last step judged"),
-    ("call.py", "                if edge < 0:", "                if False:", "a brief touch out of bounds forgotten"),
+    ("call.py", "if edge < 0 and np.abs(move[a:b + 1, 2]).min() < SETTLE:", "if False:", "a brief touch out of bounds forgotten"),
     ("call.py", "elif near[a:b + 1].any():", "elif False:", "a step too poorly seen forgotten"),
     ("call.py", "SETTLE = 0.03", "SETTLE = 0", "a brief touch never counts"),
     ("call.py", "HIDDEN = 2.4", "HIDDEN = 999", "a foot out of sight forgotten"),
@@ -66,7 +66,7 @@ FAULTS = [  # file, code, broken code, what it does
 def passes(file=None, code="", broken=""):
     """Does the self-check pass on a copy of the program with this code broken? None if the code is no longer there."""
     with tempfile.TemporaryDirectory() as folder:
-        for part in ("replay4d", "tools", "web/assets", "web/plays", "web/sample", "selfcheck.py"):
+        for part in ("replay4d", "tools", "web/assets", "web/plays", "web/sample", "web/margin.js", "selfcheck.py"):
             copy = Path(folder) / part
             copy.parent.mkdir(exist_ok=True)
             shutil.copytree(ROOT / part, copy) if (ROOT / part).is_dir() else shutil.copy(ROOT / part, copy)
