@@ -4,8 +4,9 @@
 """
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import numpy as np
-from replay4d import body, calib, call, corner, drawn, geom, people, split, sync, synthetic, track
+from replay4d import body, build, calib, call, corner, drawn, export, geom, people, split, sync, synthetic, track
 from replay4d.people import J, JOINTS
 
 cams = [geom.look_at(C, tgt, f) for _, C, tgt, f in synthetic.RIG]
@@ -221,7 +222,7 @@ slide = np.maximum(times - 170, 0)[:, None] * [0.1, 0, 0]
 step[:, J["toe_r"]], step[:, J["small_toe_r"]] = still + slide, still - [0, 0.04, 0] + slide
 step[(times == 172.5) | (times == 173)] = step[times == 172][0]                                 # a flicker of noise is no step
 found, _ = call.steps(times, step, 178, body.Views(shots, seen), timing)
-(when, which, edge), = found
+(when, which, edge, *_), = found
 assert which == "toe_r" and 169 <= when <= 171 and abs(edge - 0.06) < 0.02, found
 
 #    Every step counts: left foot out at 164, then right foot in at 170. The same left foot down for a moment, seen by
@@ -250,6 +251,7 @@ def stepping(down, up, blind=None, skim=0.0, dark=4):
 
 e = stepping(162, 165)
 assert [s[1] for s in e["steps"]] == ["toe_l", "toe_r"] and abs(e["step"][2] + 0.16) < 0.02 and not e["doubts"], e
+assert e["short"][0] <= 1.4 - call.BALL[0] <= e["short"][1] < e["short"][0] + 0.3, "the ball was 1.4 m out when the shoe came down"
 assert call.decide([e] * 20)["verdict"] == "no touchdown"
 for e, why in (stepping(162, 163), "for a moment"), (stepping(162, 165, 161.5), "well enough"), (stepping(100, 101, 162), "out of sight"):
     assert e["step"][1] == "toe_r" and e["step"][2] > 0 and any(why in d for d in e["doubts"]), e
@@ -257,22 +259,6 @@ for e, why in (stepping(162, 163), "for a moment"), (stepping(162, 165, 161.5), 
 assert not stepping(162, 163, skim=-0.05)["doubts"]                                          # a foot skimming over the line
 for dark, doubt in (0.8, False), (2, True):                                                  # two frames hide a tap; the time between two pictures is no doubt
     assert bool(stepping(100, 101, 162, dark=dark)["doubts"]) == doubt, dark
-import shutil, subprocess                                                                   # the words beside the big call (web/margin.js)
-from replay4d import export
-from replay4d.export import explain
-cases = [("touchdown", [0.05, 0.2], None, 0, "Foot at least 5 cm inside"),
-         ("undetermined", [-0.09, 0.26], None, 0, "Foot between 9 cm out and 26 cm in"),
-         ("no touchdown", [-0.3, -0.21], None, 0, "Foot at least 21 cm out"),
-         ("no touchdown", [0.1, 0.2], [-3, -1.5], 0, "Left hand down 50 ms before the ball"),
-         ("undetermined", [0.1, 0.2], [-1.5, 3], 0, "Left hand between 50 ms before and 100 ms after the ball"),
-         ("undetermined", [0.1, 0.2], [3, 6], 9, "A step was hidden")]
-calls = [explain(dict(verdict=v, runs=64, need=61, touchdown=40, no_touchdown=10, in_doubt=d, main=dict(ball=(0, "pylon", 0), step=(0, "toe_r", 0.1),
-                 out=(0, 0, "wrist_l")), spread=dict(foot=foot, margin=ms)), 30) for v, foot, ms, d, _ in cases]
-if shutil.which("node"):
-    said = subprocess.run(["node", "--input-type=module", "-e", "import { margin } from './web/margin.js'; "
-                           f"console.log(JSON.stringify({json.dumps(calls)}.map(margin)))"], capture_output=True, text=True, check=True).stdout
-    assert json.loads(said) == [c[-1] for c in cases], said
-
 #    Disturbed rebuilds: the named camera really is left out, and sight lines and clocks move by about what is claimed.
 play = dict(shots=shots, timing=timing, t=times, Xb=X[:, :1], Xs=[X], views=[body.Views(shots, seen)],
             ball=body.Views(shots, {k: (f, uv[:, :1], w[:, :1]) for k, (f, uv, w) in seen.items()}))
@@ -307,7 +293,7 @@ X[:, J["wrist_l"], 1] = -0.3
 X[:, J["wrist_l"], 2] = 0.05 + 0.1 * (174 - times)
 early, late, name = call.leaves_bounds(times, X, 161)
 assert name == "wrist_l" and abs(late - 174) < 0.05 and abs(early - 172.6) < 0.05, (early, late, name)
-runs = lambda ball, out, y: [dict(ball=(ball, "pylon", None), out=(out, out + 1, "wrist_l"), step=(165, "toe_l", y), doubts=[])] * 10
+runs = lambda ball, out, y: [dict(ball=(ball, "pylon", None), out=(out, out + 1, "wrist_l"), step=(165, "toe_l", y, 160), doubts=[], short=1.0, wide=0.0)] * 10
 assert call.decide(runs(170, 172, 0.1))["verdict"] == "touchdown"
 assert call.decide(runs(170, 172, -0.1))["verdict"] == "no touchdown"
 assert call.decide(runs(174, 172, 0.1))["verdict"] == "no touchdown"
@@ -372,78 +358,60 @@ t = np.arange(0, 12, 0.5)
 fall = np.c_[3 * t / 30, 0 * t, 2 - 9.81 / 2 * (t / 30) ** 2]
 assert np.allclose(body.ball_acceleration(t, fall, 30), (9.81, 0), atol=1e-6)
 
-# 11. The website's version (browser.py, autofield.py, single.py) on its own sample clip, which was filmed from known
-#     joints: from a few handles to the camera, the ball, and the runner from one angle. The networks' part is the truth here.
-import contextlib
-import io
-import tempfile
-from unittest import mock
-import zipfile
-import cv2
-from replay4d import autofield, single, video
-from tools import pack_web, record_sample
-root = Path(__file__).parent
-with zipfile.ZipFile(pack_web.ZIP) as z:
-    assert {n: z.read(n) for n in z.namelist()} == pack_web.sources(), "web/replay4d.zip is old: run python tools/pack_web.py"
-shot = next(s for s in json.loads((root / "web/sample/sample.json").read_text()) if s["file"] == "live.mp4")
-film = [cv2.resize(f, (640, 360), interpolation=cv2.INTER_AREA) for f in video.read_all(root / "web/sample/live.mp4")]
-truth = record_sample.sample_play()
-when = truth["t"][0] + np.arange(truth["n"]) * (truth["t"][1] - truth["t"][0])
-true_at = lambda A, t: np.stack([np.interp(t, when, a) for a in np.reshape(A, (truth["n"], -1)).T], 1)
-late = np.arange(152, 181, 0.05)                     # the sample must really be the touchdown the page calls
-crossed = call.ball_scores(late, true_at(truth["ball"], late), np.ones(len(late), bool))[0]
-bodies = true_at(truth["people"][0]["joints"], late).reshape(len(late), 26, 3) / 1000
-assert call.leaves_bounds(late, bodies, late[0])[0] > crossed + 2
-toes = bodies[late < crossed][:, [J["toe_l"], J["toe_r"], J["small_toe_l"], J["small_toe_r"]]]
-assert (toes[..., 2] < 0.05).any() and toes[toes[..., 2] < 0.05][:, 1].min() > 0.9
-from replay4d import browser                         # last: it points video.py at pictures in memory
-with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
-    browser.HOME = Path(folder) / "play"
-    browser.reset()
-    browser.add_shot("a", [cv2.imencode(".jpg", f)[1].tobytes() for f in film], 1)
-    assert browser.cuts([cv2.imencode(".jpg", f)[1].tobytes() for f in film + film[::-1]]), "no shot found"
-    start = browser.propose_field("a", shot["fieldFrame"])
-    assert start and np.linalg.norm(np.subtract(start["bottom"], shot["marks"]["bottom"])) < 8, start       # px: it finds the pylon by itself
-    fit = browser.fit_field("a", shot["fieldFrame"], shot["marks"])
-    assert fit["misfit"] < 2 and not fit["weak"] and abs(fit["distance"] - np.linalg.norm([4.5, -12, 4.5])) < 1, fit
-    follow = browser.follow_field("a")
-    assert (follow["first"], follow["last"]) == (0, len(film) - 1), follow
-    path = browser.ball_path("a", shot["ball"])
-    frames = np.arange(path["first"], path["first"] + len(path["path"]))
-    P = np.array([browser.cameras["a"][f] for f in frames])
-    seen_at = lambda X: np.stack([geom.project(p, x)[0] for p, x in zip(P, X)])
-    Xb = true_at(truth["ball"], 152 + frames)
-    assert np.median(np.linalg.norm(seen_at(Xb[:, None])[:, 0] - path["path"], axis=1)) < 4, "ball"         # px
-    X = true_at(truth["people"][0]["joints"], 152 + frames).reshape(len(frames), 26, 3) / 1000
-    kp = seen_at(X)
-    depth = np.einsum("nk,njk->nj", P[:, 2, :3], X) / np.linalg.norm(P[:, 2, :3], axis=1)[:, None]
-    depth = (depth - depth[:, [J["hip_l"], J["hip_r"]]].mean(1, keepdims=True))[:, single.OURS]
-    t, Y, seen = single.rebuild(sync.Shot(browser.HOME / "a"), kp, np.full(kp.shape[:2], 0.9), frames, depth, np.zeros(len(frames)), 1)
-    gap = np.stack([np.interp(frames, t, y) for y in Y.reshape(len(t), -1).T], 1).reshape(X.shape) - X
-    moved = np.median(gap, 1)
-    view = X.mean(1) - np.array([-np.linalg.solve(p[:, :3], p[:, 3]) for p in P])
-    view /= np.linalg.norm(view, axis=1)[:, None]
-    along = (moved * view).sum(1)
-    off = [np.median(np.linalg.norm(e, axis=-1)) for e in (gap - moved[:, None], moved - along[:, None] * view, along[:, None])]
-    assert off[0] < 0.03 and off[1] < 0.02 and off[2] < 0.12, off       # m: pose, place across the view, distance. One zoomed-in camera is weak on distance
+# 11. What the website gets (export.py): the runner, the ball and the camera, put back together, must land where the film
+#     shows them, at both corners of the end zone. The opposite corner once came out reversed left to right.
+t = np.arange(0, 20, body.STEP)
+ball_path, runner = np.c_[4 - 0.2 * t, 0.5 + 0 * t, 0.6 + 0 * t], np.tile(pose, (len(t), 1, 1))
+runner[..., 0] += 4 - 0.2 * t[:, None]
+for side in (1, -1):
+    F, q = np.diag([1, side, 1]), sync.Shot.__new__(sync.Shot)
+    cam = geom.P_of(*geom.look_at(np.array([-6.0, 5, 3]), np.array([1.5, 0.4, 0.8]), 1200, (960, 540)))     # a real camera, never a mirrored one
+    world, joints = ball_path * [1, side, 1], runner * [1, side, 1]
+    q.name, q.video, q.size, q.offset, q.mirror, q.blob, q.cam_frames = "a", "no-such-clip.mp4", (960, 540), np.zeros(2), side < 0, False, np.arange(21)
+    q.P = np.tile(np.c_[cam[:, :3] @ F, cam[:, 3]], (21, 1, 1))
+    out = export.describe(dict(t=t, Xb=ball_path[:, None], Xs=[runner], shots=[q], timing=dict(a=sync.Clock.steady(0, 1))),
+                          dict(verdict="undetermined", reason=""), np.full(len(t), 2), [np.full((len(t), 26), 2)], 30)
+    c = out["clips"][0]
+    again = geom.P_of(*geom.look_at(np.array(c["eye"][3]), np.array(c["aim"][3]), 270 / np.tan(np.radians(c["fov"][3] / 2)), (960, 540)))
+    for ours, true in ((np.array(out["ball"]), world), (np.reshape(out["people"][0]["joints"], (-1, 3)) / 1000, joints.reshape(-1, 3))):
+        assert np.abs(geom.project(again, ours)[0] - geom.project(cam, true)[0]).max() < 1 and out["side"] == side, side
 
-#     What it must refuse: a runner that the cameras do not agree on.
-ball_seen, all_seen = np.ones(20), np.full((20, 26), 2)
-
-# A clip the visitor opened and left must not get into the next rebuild, and people standing at the sideline are not drawn.
-with tempfile.TemporaryDirectory() as folder, mock.patch.object(browser, "HOME", Path(folder)), mock.patch.object(browser, "one_angle", lambda name, *_: name):
-    browser.films.update(left=[], sample=[])
-    browser.rates.update(left=1.0, sample=4.0)
-    assert browser.rebuild(["sample"], None, None, None) == "sample" and list(browser.films) == ["sample"], "a clip left behind gets into the rebuild"
-    browser.films.clear(), browser.rates.clear()
+#     Which moment decides, and the distance that goes with it.
+runs = lambda verdict, foot, step=(165, "toe_l", 0.1, 160, 158): dict(verdict=verdict, runs=64, need=61, touchdown=40, no_touchdown=10, in_doubt=0,
+    main=dict(ball=(170, "pylon", 0), step=step, out=None), spread=dict(foot=foot, margin=None, short=[1.4, 1.6], wide=[0, 0.02]))
+assert export.deciding(runs("touchdown", [0.1, 0.3]))["t"] == 170 and "wide" in export.deciding(runs("touchdown", [0.1, 0.3]))
+assert export.deciding(runs("no touchdown", [-0.3, -0.1]))["t"] == 159 and "short" in export.deciding(runs("undetermined", [-0.1, 0.1]))
+assert export.deciding(runs("no touchdown", [0.1, 0.3]))["t"] == 170 == export.deciding(runs("undetermined", None, None))["t"]
 walk = np.linspace(0, 1, 50)[:, None] * [1.0, 0, 0]
 assert export.stands(walk, 1) and not export.stands(5 * walk, 1), "a bystander is told from a runner by how far they get"
-assert browser.confirmed(all_seen, ball_seen, 2) == 1 and browser.confirmed(all_seen - 1, ball_seen, 2) == 0 == browser.confirmed(all_seen, 0 * ball_seen, 2)
-assert browser.confirmed(np.where(np.arange(20)[:, None] < 10, 2, 1) * np.ones((1, 26)), ball_seen, 2) < browser.CONFIRMED
-clocks = dict(a=1)
-assert body.settle_clocks([1, 2], None, None, clocks, None) is clocks        # two angles cannot also settle the clocks
-assert single.turn_around([0, 0, 0, 1, 0, 0, 0]).sum() == 0
+
+#     A build runs a step that names no results every time, and skips one whose results are newer than its inputs.
+ran, build.subprocess = [], SimpleNamespace(run=lambda command: ran.append(command[2]) or SimpleNamespace(returncode=0))
+build.run("sync", [], [], [])
+build.run("calib", [], ["selfcheck.py"], ["selfcheck.py"])
+assert ran == ["replay4d.sync"], ran
+
+#     The plays on the website: the call matches what was staged, the truth lies inside the range shown, and the ball stays in one hand.
+published = sorted((Path(__file__).parent / "web" / "plays").glob("staged-*.json"))
+assert len(published) == 3
+for file in published:
+    p = json.loads(file.read_text())
+    d, truth = p["deciding"], p["truth"]
+    assert p["verdict"] == truth["verdict"], file.name
+    for k in {"foot", "wide", "short"} & set(d):
+        assert d[k][0] <= truth[k] <= d[k][1], (file.name, k, d[k], truth[k])
+    seen, joints = np.array(p["ballSeen"]) > 0, np.reshape(p["people"][0]["joints"], (p["n"], 26, 3)) / 1000
+    gap = np.stack([np.linalg.norm(joints[:, J[f"wrist_{s}"]] - np.array(p["ball"]), axis=1) for s in "lr"])[:, seen]
+    assert gap.min(0).max() < 0.25 and len(set(gap.argmin(0))) == 1, (file.name, gap.min(0).max())
+    #  ... and the tables on the page and in the README say what the results say.
+    size = lambda m: f"{100 * m:.0f} cm" if m < 0.995 else f"{m:.2f} m"
+    both = lambda true, r: f"{size(abs(true))} (" + " to ".join(size(m) for m in sorted(np.abs(r))) + ")"
+    ball, where = ("short", "Goal line") if "short" in d else ("wide", "Pylon")
+    cells = [p["title"], p["verdict"].capitalize(), ("Inside" if truth["foot"] > 0 else "Over") + f" by {both(truth['foot'], d['foot'])}",
+             f"{where}, {both(truth[ball], d[ball])}", *(f"{p['errors'][k][0]:.1f} cm" for k in ("ball", "joints"))]
+    for page, row in ("README.md", "| " + " | ".join(cells) + " |"), ("web/index.html", "<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>"):
+        assert row in (Path(__file__).parent / page).read_text(), f"{page} should say {row}"
 
 print("selfcheck OK: triangulation, refinement, calibration, a pass slowed by air, corner calibration from marks, "
-      "replay sync, bodies, disturbed rebuilds, the call, following a player, and a drawn play through "
-      "shot cutting, cameras and ball, and the website's version on its sample clip")
+      "replay sync, bodies, disturbed rebuilds, the call, following a player, a drawn play through "
+      "shot cutting, cameras and ball, and the website's numbers at both corners")

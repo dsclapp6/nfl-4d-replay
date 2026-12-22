@@ -20,22 +20,14 @@ The true answer is known because these are computer-made, so they are best cases
 
 This covers the 17 dives that `python -m replay4d.dives` rebuilds. In three of the undetermined dives, a hand lands out of bounds a moment before the ball arrives. Between 39 and 59 of 64 rebuilds got that right, and a call needs 61. The other two are true touchdowns. In one the foot lands only 12 cm inside: 57 of 64 said touchdown. In the other the trailing toe drags close to the line: 41 of 64 said touchdown, and in 18 the program could not rule out a touch out of bounds. These dives test the clocks, the bodies and the call, but not the networks or the marking of the field. The script for the 90 hidden taps and 40 clean touchdowns is not in this repo; the self-check covers the rule itself.
 
-## The website
+## Clips it was never tuned on
 
-The sample play is computer-made and filmed by three pretend cameras, so the truth is known. It is the real dive moved 1 m infield, with each planted foot held still on the ground: a clean touchdown, with the nearest shoe edge 102 cm inside the sideline.
-
-| Test | Result |
-|---|---|
-| Sample play, three angles, in Chromium, Firefox and WebKit | Called a touchdown in all three, by 62 of 63 rebuilds. Foot measured 89 to 123 cm inside. Joints typically 6 cm off, ball 4 to 5 cm |
-| Sample play, one angle at a time | Joints typically 13 to 35 cm off, ball 16 to 50 cm. No call is made from one angle |
-| Page against the same code on a desktop, same frames (measured on the earlier sample) | Joints differ by 0.3 cm typically, ball by 1.1 cm |
-
-### Visitors' own clips
-
-The website took visitors' clips until December 2026. They failed too often, so that option is gone. The code is still here, as an experiment.
+An earlier website took visitors' clips and rebuilt them with a smaller, single-angle version of this program. Its results on broadcast angles it had not been tuned on:
 
 | Test | Result |
 |---|---|
-| 6 single broadcast angles it was not tuned on | 2 rebuilt, 4 stopped with a reason |
-| 2 pairs of broadcast angles it was not tuned on | Both stopped, because the angles did not agree well enough |
-| Final count: a list of 12 broadcast angles, fixed before starting. To stay, 10 had to give a believable replay and none a wrong one | Missed, so stopped after 4 were tried. None gave a believable replay: 1 came out reversed, 1 lost the reach to the pylon, 2 stopped with a reason. Some of these angles were also in the test of 6 |
+| 6 single angles | 2 rebuilt, 4 stopped with a reason |
+| 2 pairs of angles | Both stopped, because the angles did not agree well enough |
+| A list of 12 angles, fixed before starting. To stay on the page, 10 had to give a believable replay and none a wrong one | Missed, so stopped after 4 were tried. None gave a believable replay: 1 came out reversed, 1 lost the reach to the pylon, 2 stopped with a reason |
+
+That version is gone. The reversed replay came from a fault in this program too, which is now fixed and tested.

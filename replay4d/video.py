@@ -1,5 +1,7 @@
 """Reading frames, settings and saved results. Video paths are relative to the folder you run from (the repo root)."""
 import json
+import shutil
+import subprocess
 import zipfile
 import cv2
 import numpy as np
@@ -50,6 +52,15 @@ def read_frame(path, i):
     if not ok:
         raise SystemExit(f"cannot read frame {i} of {path}")
     return img
+
+
+def for_browsers(source, target):
+    """Copy a clip, re-encoded if browsers could not play it, with whole frames often enough to scrub through."""
+    if int(cv2.VideoCapture(str(source)).get(cv2.CAP_PROP_FOURCC)).to_bytes(4, "little") in (b"h264", b"avc1"):
+        return shutil.copy(source, target)
+    import imageio_ffmpeg                          # only needed for a play of your own
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-i", str(source), "-an", "-c:v", "libx264", "-crf", "20",
+                    "-g", "10", "-pix_fmt", "yuv420p", "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2", "-movflags", "+faststart", str(target)], check=True)
 
 
 def fps(path):

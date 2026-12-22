@@ -54,6 +54,7 @@ FAULTS = [  # file, code, broken code, what it does
     ("call.py", "elif near[a:b + 1].any():", "elif False:", "a step too poorly seen forgotten"),
     ("call.py", "SETTLE = 0.03", "SETTLE = 0", "a brief touch never counts"),
     ("call.py", "HIDDEN = 1.5", "HIDDEN = 999", "a foot out of sight forgotten"),
+    ("call.py", "np.interp(step[3:], t", "np.interp([step[3]] * 2, t", "a landing timed by when the shoe stands still"),
     ("call.py", "b - a >= HIDDEN", "b - a - 1 >= HIDDEN", "a foot's time out of sight measured a frame short"),
     ("call.py", " and not e[\"doubts\"]", "", "doubts ignored by the call"),
     ("call.py", "AGREE = 0.95", "AGREE = 0.70", "a call on 70% of the rebuilds"),
@@ -61,13 +62,16 @@ FAULTS = [  # file, code, broken code, what it does
     ("call.py", "n and good >= need", "n and good >= n / 2", "a call on half the rebuilds"),
     ("call.py", "AGREE * len(runs)", "AGREE * len(held)", "failed rebuilds dropped from the count"),
     ("call.py", "rng.uniform(0, GLOVE)", "0", "glove and ball blob not counted as doubt"),
+    ("sync.py", 'self.mirror = bool(cam["mirror"])', "self.mirror = False", "the opposite corner not recognized"),
+    ("export.py", 'F = r["t"], r["Xb"][:, 0], calib.world_flip(r["shots"][0].mirror)', 'F = r["t"], r["Xb"][:, 0], calib.world_flip(False)', "a play at the opposite corner reversed"),
+    ("export.py", "eye=np.round(at(eye) @ F, 3)", "eye=np.round(at(eye), 3)", "cameras at the opposite corner reversed"),
 ]
 
 
 def passes(file=None, code="", broken=""):
     """Does the self-check pass on a copy of the program with this code broken? None if the code is no longer there."""
     with tempfile.TemporaryDirectory() as folder:
-        for part in ("replay4d", "tools", "web/assets", "web/plays", "web/sample", "web/margin.js", "selfcheck.py"):
+        for part in ("replay4d", "tools", "web/assets", "web/plays", "data", "selfcheck.py"):
             copy = Path(folder) / part
             copy.parent.mkdir(exist_ok=True)
             shutil.copytree(ROOT / part, copy) if (ROOT / part).is_dir() else shutil.copy(ROOT / part, copy)
@@ -79,7 +83,6 @@ def passes(file=None, code="", broken=""):
             path.write_text(text.replace(code, broken))
         run = lambda script: subprocess.run([sys.executable, script], cwd=folder, capture_output=True,
                                             env=dict(os.environ, OMP_NUM_THREADS="1", PYTHONPATH=".")).returncode == 0
-        assert run("tools/pack_web.py")          # or every fault would be caught merely for differing from the website's copy
         return run("selfcheck.py")
 
 

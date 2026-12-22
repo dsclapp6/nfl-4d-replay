@@ -1,7 +1,7 @@
 """One command: from marked footage to the 3D replay in your browser.
 
     python -m replay4d.build footage/my-play/play.json     rebuild what has changed, then open the replay
-    python -m replay4d.build                               open the replay that comes with the project
+    python -m replay4d.build                               open the website with the plays that come with the project
 
 Steps whose results are newer than everything they were made from are skipped.
 """
@@ -18,7 +18,7 @@ WEB = Path(__file__).resolve().parent.parent / "web"
 
 def run(module, args, makes, needs):
     """Run one step in its own process unless its results are up to date."""
-    if all(Path(m).exists() for m in makes) and min(Path(m).stat().st_mtime for m in makes) >= max(Path(n).stat().st_mtime for n in needs):
+    if makes and all(Path(m).exists() for m in makes) and min(Path(m).stat().st_mtime for m in makes) >= max(Path(n).stat().st_mtime for n in needs):
         print(f"{module}: up to date", flush=True)
         return
     print(f"{module}:", flush=True)
@@ -59,7 +59,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 
 def view(name):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=WEB))
-    url = f"http://127.0.0.1:{server.server_port}/viewer.html?play={name}"
+    url = f"http://127.0.0.1:{server.server_port}/{name and f'?play={name}'}"
     print(f"\n{url}\nCtrl+C to stop", flush=True)
     threading.Timer(0.5, webbrowser.open, [url]).start()
     try:
@@ -71,4 +71,4 @@ def view(name):
 if __name__ == "__main__":
     if any(a.startswith("-") for a in sys.argv[1:]):
         sys.exit(__doc__)
-    view(build(Path(sys.argv[1])) if len(sys.argv) > 1 else "pylon-dive-play-a")
+    view(build(Path(sys.argv[1])) if len(sys.argv) > 1 else "")

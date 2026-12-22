@@ -1,8 +1,8 @@
-# Build log: NFL 4D Replay
+# Build log: Football 4D Replay
 
 How this was built and what went wrong along the way. For what it does and how to run it, see the [README](README.md).
 
-![The rebuilt dive, frozen just before the ball reaches the pylon](demo/still.jpg)
+![A staged dive rebuilt in 3D, with the measured path of the ball](web/pictures/rebuild.webp)
 
 ## The idea
 
@@ -146,7 +146,7 @@ The new sample is the same dive moved 1 meter infield, a clear touchdown. Moving
 
 Next, a few rebuilds couldn't find a step at all. The dive was measured from real footage, and its planted feet slid and floated by a few centimeters. In the sample they now stay still, on the ground. That version was called a touchdown in Firefox and WebKit but not in Chromium, so it was thrown out. Closer camera views, which measure the field better, settled it: Chromium, Firefox and WebKit now all say touchdown, in 62 of 63 rebuilds. The truth is 102 cm inside, and they measure 89 to 123 cm.
 
-The real dive still opens the page, and it is still too close to call.
+The real dive still opened the page, and it was still too close to call.
 
 ### Two faults a visitor found
 
@@ -164,6 +164,20 @@ The wrong one came from the oldest problem in this log. A goal-line corner and i
 So the option is gone, and the page is now the dive and the sample. The code that rebuilt visitors' clips stays in the project as an experiment.
 
 Testing the page by wandering around turned up three ways to get stuck. If the engine crashed after starting, the page waited forever. Pressing Cancel while the sample was loading was undone a moment later. If the 3D code didn't arrive, the page said "Loading" for good. All three now end in one sentence and a button.
+
+### Starting the page over
+
+The page asked a visitor to wait three minutes while their own browser rebuilt a play. Few would. It also never showed the footage and the replay together, which is the first thing anyone wants to compare. So the browser version of the program is gone, and the page opens on saved results: footage on the left, the 3D replay on the right, one time bar for both.
+
+That needed footage I'm allowed to publish, and none of the broadcast clips are. The new clips are drawn by the page's own 3D code, using the motion measured from the real dive. Three plays are staged with it. In two of them the ball passes inside the pylon, once by a hand's width and once well clear. In the third, at the opposite corner, a foot lands over the sideline first. Then the program gets the finished clips and has to find everything again.
+
+The opposite corner was on purpose. The reversed replay described above had never been fixed. The program now remembers which corner it saw and turns the finished replay back, cameras included. It also refuses a play when its clips disagree about the corner. The self-check covers both.
+
+A tester was asked whether a play was a touchdown. The page answered with how far the foot was inside the sideline, and they found that odd, because a touchdown is about the ball reaching the goal line. They were right: the page never said which rule it was applying. It now states the rule, draws the goal-line plane and the measured gap in the replay, and names the deciding moment on the time bar.
+
+Knowing the true answer paid off three times. In the first clips of the close play, the blue markers that the replay uses for the goal line had been drawn into the footage itself, so it was filmed again. In the play at the opposite corner, the solved joints were 28 cm off, far worse than in the other two. The solver was right and the footage was wrong. Mirroring the runner had swapped left and right without renaming the hands and feet, so the runner had been drawn back to front. After filming it again, the error fell to about 5 cm.
+
+The third was in the call. The page said how far the ball was from the goal line when the foot landed, and the true distance fell outside the range it gave. The program was timing the landing from when the shoe stood completely still, a frame and a half after it came down. It now reports the whole span, from when the shoe comes down low to when it is still. The range is wider, and the truth is inside it.
 
 ### Was it a touchdown? (still open)
 
@@ -190,6 +204,6 @@ The third row is why there are now 64 rebuilds. With 20, one lucky draw decides 
 
 ## What's next
 
-- More plays, from different stadiums. Most clips still get turned away, and a play at the opposite corner comes out reversed.
+- More plays, from different stadiums. Most broadcast clips still get turned away.
 - A play with a surveyed answer, to measure real accuracy rather than agreement between cameras.
 - Finding the field lines and the ball without any marking by hand.

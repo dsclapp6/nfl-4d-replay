@@ -2,65 +2,90 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Stop time. Walk around it.</title>
-<meta name="description" content="A real dive at the pylon, rebuilt in 3D. Stop time and walk around it.">
-<meta name="theme-color" content="#0c0b0a">
-<meta property="og:title" content="Stop time. Walk around it.">
-<meta property="og:description" content="A real dive at the pylon, rebuilt in 3D. Stop time and walk around it.">
-<meta property="og:image" content="https://nfl4d.darioushclapp.com/still.jpg">
-<link rel="canonical" href="https://nfl4d.darioushclapp.com/">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="preload" href="big-shoulders-800.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="replay.js">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Football 4D Replay: a goal-line play rebuilt in 3D from its camera angles</title>
+<meta name="description" content="Rebuilds a football play in 3D from the camera angles that filmed it, measures it, and says whether it was a touchdown.">
+<link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="site.css">
 <script type="module" src="app.js"></script>
 </head>
-<body data-act="load">
-<canvas id="view" tabindex="0" aria-label="3D replay. Drag, or use the arrow keys, to walk around it."></canvas>
-<p id="loading" role="status"><span>Loading</span> <a class="button main" id="reload" href="/" hidden>Try again</a></p>
-
-<main id="show">
-  <section class="screen" id="first">
-    <div class="words">
-      <h1><span>Stop time.</span> <span>Walk around it.</span></h1>
-      <p id="call" role="status"><strong id="verdict"></strong> <span id="margin"></span></p>
-      <div class="buttons" id="begin">
-        <button type="button" class="main" id="sample">Try a sample</button>
+<body>
+<header class="bar"><div class="wrap">
+  <a class="name" href="#top">Football 4D Replay</a>
+  <a href="#demo">Demo</a><a href="#built">How it's built</a><a href="#uses">Uses</a><a href="#results">Results</a>
+  <a href="https://github.com/dsclapp6/nfl-4d-replay">Code</a>
+</div></header>
+<main id="top">
+  <div class="wrap intro">
+    <h1>Football 4D Replay</h1>
+    <p>Rebuilds a goal-line play in 3D from the camera angles that filmed it, measures it, and says whether it was a touchdown.</p>
+  </div>
+  <section id="demo" class="wrap" aria-label="Demo">
+    <ul class="clips" id="clips"></ul>
+    <div class="pair">
+      <div>
+        <p class="cap">Footage</p>
+        <div class="stage"><video id="video" aria-label="The footage"></video><p class="wait" id="wait" role="status">Loading</p></div>
+        <div class="tabs" id="cameras" role="group" aria-label="Which camera's footage"></div>
       </div>
-      <div class="buttons" id="after">
-        <button type="button" class="main" id="again">Start over</button>
+      <div>
+        <p class="cap">3D replay <span id="hint">Drag to turn it</span><output id="ruler" hidden></output></p>
+        <div class="stage tall"><canvas id="replay" tabindex="0" role="img" aria-label="The play in 3D. Drag, or use the arrow keys while this is selected, to turn it."></canvas></div>
+        <div class="tabs" id="views" role="group" aria-label="Where to watch the 3D replay from">
+          <button type="button" data-view="broadcast">Broadcast</button><button type="button" data-view="goal">Goal line</button><button type="button" data-view="above">Above</button><button type="button" data-view="ball">Follow the ball</button>
+        </div>
       </div>
     </div>
+    <ul class="key">
+      <li><i class="gap"></i>Path of the ball, and the measured gap</li>
+      <li><i class="plane"></i>Goal-line plane</li>
+      <li><i class="guess"></i>Gray or faded parts were seen by fewer than two cameras and are partly a guess</li>
+    </ul>
+    <div class="controls" id="controls"></div>
+    <p class="why" id="why" aria-live="polite"></p>
+    <dl class="facts" id="facts"></dl>
+    <p class="note">The footage is computer-drawn, because broadcast clips can't be republished here. It shows the motion of a real dive, measured from a broadcast, so the true distances are known. The program saw only the three clips and a few marks on the field and ball. Its results were worked out in advance.</p>
   </section>
-  <section class="screen" id="sight"><h2 class="words">Every camera points at the ball.</h2></section>
-  <section class="screen" id="measure">
-    <h2 class="words">Gray marks our best guess.</h2>
-    <input type="range" id="wipe" min="0" max="1" step="0.005" value="0.62" aria-label="Measured joints on the left, player on the right">
+  <section id="built" class="wrap">
+    <h2>How it's built</h2>
+    <ol class="steps">
+      <li><img src="pictures/cameras.webp" width="800" height="500" loading="lazy" alt="A frame of the footage with the solved field lines drawn over the painted ones."><h3>Find the cameras</h3><p>Painted lines have known sizes. A person marks them on one frame of each clip, and the program works out where that camera stood and follows it through the rest.</p></li>
+      <li><img src="pictures/joints.webp" width="800" height="500" loading="lazy" alt="The runner with a dot on each joint found, and a box around the ball."><h3>Find the runner and the ball</h3><p>Two ready-made neural networks, YOLOX and RTMPose, find the runner and 26 joints. My own tracker follows the ball.</p></li>
+      <li><img src="pictures/clocks.webp" width="800" height="500" loading="lazy" alt="The same instant found in all three clips."><h3>Line up the clocks</h3><p>Replays run in slow motion at an unknown speed. The program finds the timing at which every camera's line of sight meets at the ball and the joints.</p></li>
+      <li><img src="pictures/rebuild.webp" width="800" height="500" loading="lazy" alt="The solved play in 3D with the measured path of the ball."><h3>Rebuild the play</h3><p>One solver finds the path of the ball and every joint that fits all the cameras, with bones that keep their length and feet that stay above the ground.</p></li>
+      <li><img src="pictures/call.webp" width="800" height="500" loading="lazy" alt="The nearest step seen from beyond the sideline, with one dot for the shoe's edge in each repeated rebuild."><h3>Check the call</h3><p>The rebuild is repeated 63 times, with a camera left out or every measurement disturbed. At least 60 have to agree, or the answer is "undetermined".</p></li>
+    </ol>
+    <p>The camera, clock, 3D and call code is my own, written in Python with NumPy, SciPy and OpenCV. The page is plain JavaScript and draws with three.js. The player and helmet models are ready-made and credited below.</p>
   </section>
-  <div id="transport">
-    <button type="button" id="play" aria-label="Play"><i></i></button>
-    <input type="range" id="time" min="0" max="1" step="0.0005" value="0" aria-label="Time">
-  </div>
+  <section id="uses" class="wrap">
+    <h2>What it's for</h2>
+    <div class="uses">
+      <div><h3>Reviewing close calls</h3><p>See a goal-line play from where no camera stood, with a measured distance and how sure it is. Officials would need it tested against surveyed plays first.</p></div>
+      <div><h3>Broadcast replays</h3><p>Freeze a play and move around it using angles a broadcast already has. Real players and uniforms would need their own models.</p></div>
+      <div><h3>Coaching</h3><p>Step through a runner's footwork and reach from any side, using ordinary video. It would need marks that suit other parts of the field.</p></div>
+    </div>
+  </section>
+  <section id="results" class="wrap">
+    <h2>How well it works</h2>
+    <div class="scroll"><table><thead><tr><th scope="col">Play</th><th scope="col">The call</th><th scope="col">Nearest shoe and the sideline</th><th scope="col">Distance left for the ball</th><th scope="col">Typical ball error</th><th scope="col">Typical joint error</th></tr></thead><tbody>
+      <tr><td>Reach close to the pylon</td><td>Touchdown</td><td>Inside by 24 cm (16 cm to 31 cm)</td><td>Pylon, 10 cm (0 cm to 13 cm)</td><td>1.7 cm</td><td>6.0 cm</td></tr>
+      <tr><td>Reach well inside the pylon</td><td>Touchdown</td><td>Inside by 69 cm (62 cm to 78 cm)</td><td>Pylon, 20 cm (7 cm to 31 cm)</td><td>1.9 cm</td><td>5.1 cm</td></tr>
+      <tr><td>Foot down near the sideline</td><td>No touchdown</td><td>Over by 27 cm (18 cm to 35 cm)</td><td>Goal line, 2.34 m (1.84 m to 2.51 m)</td><td>1.5 cm</td><td>5.1 cm</td></tr>
+    </tbody></table></div>
+    <ul class="plain">
+      <li>All three calls match the true answer. Each distance is the true one, with the range from the 63 rebuilds in brackets. The errors count what two or more cameras saw. These plays are clean drawings with one runner, so they are easier than a broadcast.</li>
+      <li>It has rebuilt one real broadcast play. That one came out "undetermined": 58 of 64 rebuilds had the nearest step inside the line, and a call needs 61. Nobody surveyed the play, so its true answer is unknown.</li>
+      <li>It works only at a corner of the end zone, where the pylon and the lines give the camera away, and it needs at least two angles. A person still marks the field and the ball.</li>
+      <li>It judges the ball, the steps and the first touch out of bounds. It does not judge whether the ball was held firmly, or any foul.</li>
+      <li>Body parts that fewer than two cameras saw are partly a guess, and turn gray. The way the ball points, the fingers and the pylon's fall are drawn, not measured.</li>
+    </ul>
+  </section>
 </main>
-
-<footer><a href="https://github.com/dsclapp6/nfl-4d-replay">GitHub</a> <a href="about.html">About</a> <a href="https://darioushclapp.com">darioushclapp.com</a></footer>
-
-<section id="tool" aria-label="Rebuilding the sample" hidden>
-  <div id="film"><canvas id="frame" role="img" aria-label="One frame of the sample"></canvas></div>
-  <div id="panel">
-    <div data-step="work" hidden>
-      <h2 id="doing" role="status"></h2>
-      <p id="detail"></p>
-      <div id="bar" role="progressbar" aria-labelledby="doing" aria-valuemin="0" aria-valuemax="100"><i></i></div>
-      <div class="buttons"><button type="button" id="cancel">Cancel</button></div>
-    </div>
-    <div data-step="stopped" hidden>
-      <h2>Fumble</h2>
-      <p id="why" role="alert"></p>
-      <div class="buttons"><button type="button" class="main" id="retry">Try again</button><button type="button" id="close">Close</button></div>
-    </div>
-  </div>
-</section>
+<footer><div class="wrap">
+  <nav><a href="https://darioushclapp.com">darioushclapp.com</a><a href="https://github.com/dsclapp6/nfl-4d-replay">Code on GitHub</a><a href="licenses.txt">Licenses</a></nav>
+  <p>Footage: drawn for this project. Player model: MakeHuman, CC0. "Football helmet" by Poly by Google, CC BY 3.0, recolored and resized.</p>
+  <p>A personal project, not affiliated with or endorsed by the NFL, its teams or any broadcaster.</p>
+</div></footer>
 </body>
 </html>

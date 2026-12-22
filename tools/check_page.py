@@ -1,14 +1,11 @@
-"""Does the page hold up? At several widths, before and after the call appears, it checks that nothing scrolls sideways and
-every button is on the screen. Then it wanders: cancels at different moments, presses twice, reloads halfway, and
-breaks a file or the engine. Each time the page must say one plain sentence and still work. Last, it lets the sample run
-to its end twice and reads the call.
+"""Does the website hold up? In three browsers and five sizes: nothing scrolls sideways, the demo fits, both sides show the
+same instant, every clip plays to its end, the keyboard works, and a missing file is said in words.
 
-    pip install -r requirements-demo.txt && playwright install chromium webkit
-    python tools/check_page.py                   # or one part: chromium, webkit, wander, sample
+    pip install -r requirements-demo.txt && playwright install chromium webkit firefox
+    python tools/check_page.py                   # or one browser: chromium, webkit, firefox
 """
 import functools
 import http.server
-import multiprocessing
 import sys
 import threading
 import time
@@ -17,181 +14,134 @@ from playwright.sync_api import sync_playwright
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 SIZES = [(320, 568), (390, 844), (768, 1024), (844, 390), (1280, 800)]
-GPU = ["--enable-gpu"] + ["--use-angle=metal"] * (sys.platform == "darwin")     # drawn in software, the replay freezes the page
-ACT = "document.body.dataset.act"
-WIDE = "Math.max(innerWidth, visualViewport.width, document.documentElement.scrollWidth, document.body.scrollWidth)"
-STEP = "([...document.querySelectorAll('[data-step]')].find((d) => !d.hidden)?.dataset.step ?? 'clip')"
-OFF = """[...document.querySelectorAll('#tool button, .words button, #reload')].filter((b) => {
-  const r = b.getBoundingClientRect(), hidden = getComputedStyle(b).visibility === 'hidden';
-  return r.width && !hidden && r.top < innerHeight && (r.left < 0 || r.top < 0 || r.right > %d + .5 || r.bottom > %d + .5);
-}).map((b) => b.id || b.textContent.trim())"""
-SAID = {"The sample did not load. Check your connection.", "Something broke on our side."}      # all a visitor may read here
+GPU = ["--mute-audio", "--enable-gpu"] + ["--use-angle=metal"] * (sys.platform == "darwin")     # drawn in software, the replay freezes the page
+READY = "document.getElementById('wait').hidden && !!document.querySelector('#views [aria-pressed=true]') && document.getElementById('video').readyState > 1"
+MEASURED = "!document.getElementById('ruler').hidden && document.getElementById('ruler').textContent"
+KNOWN = "clips/", "WebKitBlobResource error 1"     # the clip this check blocks; Safari's engine noting that the last clip was let go
+# Has the film come round to its start again, after its last quarter of a second? (Firefox stops when looping is turned off, so it stays on.)
+TO_THE_END = """(() => { let peak = 0; window.played = false; video.currentTime = 0; video.play(); const look = () => {
+  if (peak > video.duration - .25 && video.currentTime < peak - .5) played = true; else { peak = Math.max(peak, video.seeking ? 0 : video.currentTime); requestAnimationFrame(look); } }; look(); })()"""
+SPEED = """(async () => { let n = 0; const from = performance.now(); while (performance.now() - from < 4000) { await new Promise(requestAnimationFrame); n++; } return n / (performance.now() - from) * 1000; })()"""
 
 
 class Server(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *_): pass
 
     def end_headers(self):                        # the page only runs with the headers it is published with
-        for line in (WEB / "_headers").read_text().split("\n/engine")[0].splitlines()[1:]:
-            self.send_header(*line.strip().split(": ", 1))
+        for line in (WEB / "_headers").read_text().split("\n\n")[0].splitlines()[1:]:
+            if not line.strip().startswith("Strict-Transport"):
+                self.send_header(*line.strip().split(": ", 1))
         super().end_headers()
 
     def copyfile(self, *a):
         try:
             super().copyfile(*a)
-        except (BrokenPipeError, ConnectionResetError):       # the page cancelled a download, as it should
+        except (BrokenPipeError, ConnectionResetError):       # the page gave up on a clip, as it should
             pass
 
 
-def wait(page, js, seconds=120):                  # Playwright's own wait uses eval, which the page's headers forbid
+def wait(page, js, seconds=60):                   # Playwright's own wait uses eval, which the page's headers forbid
     end = time.time() + seconds
-    while not page.evaluate(js):
-        assert time.time() < end, f"waited {seconds} s for {js}: {page.inner_text('body')[-300:]}"
+    while not (got := page.evaluate(js)):
+        assert time.time() < end, f"waited {seconds} s for {js}"
         time.sleep(.05)
+    return got
 
 
-def layout(kind, open_page):
-    bad = 0
-    for size in SIZES:
-        page = open_page(viewport=dict(width=size[0], height=size[1]), is_mobile=size[0] < 1000, has_touch=size[0] < 1000)
-
-        def check(where):
-            nonlocal bad
-            wide, off = page.evaluate(WIDE), page.evaluate(OFF % size)
-            ok = wide <= size[0] and not off
-            bad += not ok
-            print(f"{'ok' if ok else 'BAD':4}{kind:9}{size[0]:5} px  {where:20}{wide:.0f} px wide{'  off the screen: ' + ', '.join(off) if off else ''}", flush=True)
-
-        wait(page, ACT + " !== 'load'")
-        check("before the call")
-        wait(page, ACT + " === 'call'")
-        check("after the call")
-        page.click("#sample")
-        wait(page, "!document.getElementById('film').hidden")
-        check("reading the sample")
-        tall = page.evaluate("document.getElementById('film').getBoundingClientRect().height")
-        if tall < 150:
-            bad += 1
-            print(f"BAD {kind} {size[0]} px  the picture is only {tall:.0f} px tall")
-        page.click("#cancel")
-        wait(page, STEP + " === 'clip'")
-        page.route("**/sample/*", lambda r: r.abort())
-        page.click("#sample")
-        wait(page, STEP + " === 'stopped'")
-        check("stopped")
-        page.context.close()
-    return bad
-
-
-def wander(kind, open_page):
+def check(kind, open_page):
     bad = 0
 
-    def expect(what, ok, page):
+    def expect(what, ok):
         nonlocal bad
         bad += not ok
-        print(f"{'ok' if ok else 'BAD':4}{what}{'' if ok else ': ' + page.inner_text('body')[-200:]}", flush=True)
+        print(f"{'ok' if ok else 'BAD':4}{kind:9}{what}", flush=True)
 
-    def stopped(page):
-        wait(page, STEP + " === 'stopped'")
-        return page.inner_text("#why") in SAID
-
-    page = open_page()
-    wait(page, ACT + " === 'call'")
-    for wanted in ("Starting", "Reading the clips"):                 # cancel at once, then while reading
-        page.click("#sample")
-        wait(page, f"document.getElementById('doing').textContent === '{wanted}'")
-        page.click("#cancel")
-        time.sleep(3)
-        expect(f"cancel during '{wanted}' stays cancelled", page.evaluate(STEP) == "clip", page)
-    page.evaluate("sample.click(); sample.click()")
-    wait(page, "!document.getElementById('film').hidden")
-    page.click("#cancel")
-    time.sleep(3)
-    expect("cancel after pressing twice stays cancelled", page.evaluate(STEP) == "clip", page)
-    page.click("#sample")
-    wait(page, "!document.getElementById('film').hidden")
-    page.reload()
-    wait(page, ACT + " === 'call'")
-    expect("reload halfway opens on the real dive", page.evaluate(STEP) == "clip" and page.inner_text("#verdict").upper() == "TOO CLOSE", page)
-
-    for what, path, how in (("a missing clip", "**/sample/slow.mp4", lambda r: r.fulfill(status=404, body="Not found")),
-                            ("a garbled list", "**/sample/sample.json", lambda r: r.fulfill(body="<html>")),
-                            ("a garbled engine", "**/replay4d.zip", lambda r: r.fulfill(body="nonsense")),
-                            ("no engine", "**/engine.js", lambda r: r.abort()),
-                            ("no networks", "**/net.js", lambda r: r.abort())):
-        page.route(path, how)
-        page.click("#sample")
-        expect(f"{what} says one plain sentence", stopped(page), page)
-        page.unroute(path)
-        page.click("#close")
-        expect("  and Close goes back", page.evaluate(STEP) == "clip", page)
-    page.context.close()
-
-    for what, block, address, said in (("no 3D code", "**/replay.js", "", "The replay did not load."), ("no play", "**/nothing", "?play=no-such-play", "There is no such play."),
-                                       ("a garbled play", "**/plays/*.json", "", "The replay did not load.")):
-        page = open_page(address=address, before=lambda p: p.route(block, lambda r: r.fulfill(body="{", content_type="application/json")))
-        wait(page, "document.getElementById('loading').className === 'failed'")
-        expect(f"{what} says: {said}", page.inner_text("#loading span") == said, page)
-        page.unroute(block)
-        page.click("#reload")
-        wait(page, ACT + " === 'call'")
-        expect("  and Try again works", True, page)
+    for w, h in SIZES:
+        page = open_page(viewport=dict(width=w, height=h))
+        wait(page, READY)
+        page.click("#moment")
+        said = wait(page, MEASURED)
+        wide = page.evaluate("document.documentElement.scrollWidth")
+        expect(f"{w} px: {wide:.0f} px wide, measures {said}", wide <= w)
+        if w == 1280:
+            tall = page.evaluate("facts.getBoundingClientRect().bottom - demo.getBoundingClientRect().top")
+            expect(f"the demo is {tall:.0f} px tall and fits under the bar", tall < 800 - 56)
         page.context.close()
-    return bad
 
-
-def sample(kind, open_page):
-    page, bad = open_page(), 0
-    wait(page, ACT + " === 'call'")
-    page.click("#sample")                                             # given up halfway through the engine's work
-    wait(page, "document.getElementById('doing').textContent === 'Finding the runner'", 600)
-    page.click("#cancel")
-    for turn in ("after cancelling", "again after Start over"):
-        began = time.time()
-        page.click("#sample")
-        wait(page, STEP + " !== 'work'", 900)
-        wait(page, ACT + " === 'call'")
-        said = page.inner_text("#verdict")
-        ok = page.evaluate(STEP) == "clip" and said.upper() == "TOUCHDOWN"
-        bad += not ok
-        print(f"{'ok' if ok else 'BAD':4}the sample, {turn}: {said} {page.inner_text('#margin')} ({time.time() - began:.0f} s)", flush=True)
-        if not ok:
-            break
-        page.click("#again")
-        wait(page, "!document.body.classList.contains('own') && " + ACT + " === 'call'")
+    page = open_page(viewport=dict(width=1280, height=800))
+    wait(page, READY)
+    for clip in (0, 1, 2):
+        before = page.evaluate("video.src")
+        page.click(f"#clips li:nth-child({clip + 1}) button")
+        wait(page, f"video.src !== '{before}' && video.readyState > 1 && !video.paused")
+        for camera in (0, 1, 2):
+            before = page.evaluate("video.src")
+            page.click(f"[data-camera='{camera}']")
+            wait(page, f"video.src !== '{before}' && video.readyState > 1 && !!document.querySelector('[data-camera=\\'{camera}\\'][aria-pressed=true]') && document.getElementById('wait').hidden")
+            page.evaluate(TO_THE_END)
+            wait(page, "played", 40)
+        page.click("#moment")
+        expect(f"play {clip + 1}, all cameras to the end, then: {wait(page, MEASURED)}", page.evaluate("video.paused"))
+        expect("  the timeline names that moment where the bar stands", page.evaluate("(() => { const m = mark.getBoundingClientRect(), b = document.querySelector('input[type=range]').getBoundingClientRect(); return Math.abs(m.x + m.width / 2 - b.x - 8 - (b.width - 16) * video.currentTime / video.duration) < 3; })()"))
+        for view in ("broadcast", "goal", "above", "ball"):
+            page.click(f"[data-view={view}]")
+            expect(f"  {view} view keeps the measured moment", page.evaluate(f"document.querySelector('[data-view={view}]').ariaPressed === 'true'"))
+        page.focus("#replay")
+        page.keyboard.press("ArrowLeft")
+        expect("  the arrow keys turn the replay", not page.evaluate("document.querySelector('#views [aria-pressed=true]')"))
+        page.evaluate("document.activeElement.blur()")
+        at = page.evaluate("video.currentTime")
+        page.keyboard.press("ArrowRight")
+        time.sleep(.5)
+        after = page.evaluate("video.currentTime")
+        page.keyboard.press("ArrowLeft")
+        time.sleep(.5)
+        expect("  and elsewhere step the film one frame each way, which hides the line",
+               .02 < after - at < .05 and abs(page.evaluate("video.currentTime") - at) < .01 and page.evaluate("ruler.hidden"))
+    page.keyboard.press("Space")
+    expect("space plays", not page.evaluate("video.paused"))
+    page.evaluate("[...document.querySelectorAll('#clips button')].at(-1).click(); document.querySelector('[data-camera=\"0\"]').click()")
+    time.sleep(3)
+    expect("a play and then a camera, quickly: both are kept", page.evaluate("document.querySelector('#clips li:last-child button').ariaPressed === 'true' && document.querySelector('[data-camera=\"0\"]').ariaPressed === 'true' && !video.paused && facts.textContent.includes('No touchdown')"))
+    page.evaluate("[...document.querySelectorAll('#clips button')].forEach((b) => b.click())")
+    page.evaluate("document.querySelector('#clips button').click()")
+    time.sleep(3)
+    expect("picking every play at once ends on the last one", page.evaluate("document.querySelector('#clips button').ariaPressed === 'true' && facts.textContent.includes('Touchdown') && wait.hidden"))
+    if kind == "chromium":
+        page.evaluate("demo.scrollIntoView(); if (video.paused) video.play()")
+        fps = page.evaluate(SPEED)
+        expect(f"{fps:.0f} frames a second while playing", fps > 55)
+    page.route("**/clips/*", lambda r: r.abort())
+    page.click("[data-camera='0']")
+    wait(page, "document.getElementById('wait').textContent.startsWith('This clip did not load')")
+    page.unroute("**/clips/*")
+    page.click("[data-camera='1']")
+    wait(page, "document.getElementById('wait').hidden")
+    expect("a missing clip is said in words, and the next pick works", True)
     page.context.close()
     return bad
 
 
-def part(name):
+def part(kind):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Server, directory=WEB))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with sync_playwright() as p:
-        kind = p.webkit if name == "webkit" else p.chromium
-        browser, errors = kind.launch(args=GPU if kind is p.chromium else []), []
+        browser, errors = getattr(p, kind).launch(args=GPU if kind == "chromium" else []), []
 
-        def open_page(address="", before=None, **options):
+        def open_page(**options):
             page = browser.new_context(service_workers="block", **options).new_page()
             page.on("pageerror", lambda e: (errors.append(e), print("BAD page error:", e, flush=True)))
-            if before:
-                before(page)
-            page.goto(f"http://127.0.0.1:{server.server_port}/{address}")
+            page.on("console", lambda m: m.type == "error" and not any(known in str(m.location) + m.text for known in KNOWN) and (errors.append(m), print("BAD console:", m.text, flush=True)))
+            page.goto(f"http://127.0.0.1:{server.server_port}/")
             return page
 
-        bad = (globals()[name] if name in ("wander", "sample") else layout)(name, open_page) + len(errors)
+        bad = check(kind, open_page) + len(errors)
         browser.close()
-    print(f"{name}: {f'{bad} bad' if bad else 'all fine'}", flush=True)
-    raise SystemExit(bool(bad))
-
-
-def main():
-    parts = [multiprocessing.Process(target=part, args=(n,)) for n in sys.argv[1:] or ("chromium", "webkit", "wander", "sample")]
-    for p in parts:
-        p.start()
-    for p in parts:
-        p.join()
-    raise SystemExit(any(p.exitcode for p in parts))
+    print(f"{kind}: {f'{bad} bad' if bad else 'all fine'}", flush=True)
+    server.shutdown()
+    return bad
 
 
 if __name__ == "__main__":
-    main()
+    # One browser at a time: three at once slow each other down.
+    sys.exit(any([part(kind) for kind in sys.argv[1:] or ("chromium", "webkit", "firefox")]))

@@ -12,10 +12,10 @@ footage/
 *.calib.json
 *.sync.json
 *.part
-!demo/demo.mp4
-!demo/still.jpg
-!web/still.jpg
-!web/sample/*.mp4
+# The staged plays are drawn, not filmed.
+/web/plays/*
+!/web/plays/staged-*.json
+!/web/clips/staged-*.mp4
 
 .venv/
 __pycache__/

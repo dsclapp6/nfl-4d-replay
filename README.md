@@ -1,37 +1,26 @@
-# NFL 4D Replay
+# Football 4D Replay
 
-Rebuilds a football play in 3D, over time, from the replay angles a TV broadcast already shows, then checks whether it was a touchdown.
+Rebuilds a goal-line play in 3D from the camera angles that filmed it, measures it, and says whether it was a touchdown.
 
-<a href="demo/demo.mp4"><img src="demo/demo.webp" width="100%" alt="A 3D drawing of a real dive. The player reaches the ball to the pylon, time stops, and the view swings round to places where no camera stood."></a>
+<a href="https://nfl4d.darioushclapp.com"><img src="docs/side-by-side.webp" width="100%" alt="The footage of a dive for the pylon on the left. On the right, the same moments rebuilt in 3D and seen from beside the runner."></a>
 
-This is a **3D drawing of a real dive**, rebuilt from four broadcast angles and seen from a camera that never existed. Every position and pose is measured from the footage. The player models, stadium and colors are stand-ins. Body parts in faded gray were seen by fewer than two cameras, so their position is partly a guess. Click for the full 20-second video.
+**[Open the demo](https://nfl4d.darioushclapp.com).** The footage and the 3D replay play side by side, in step. You can turn the replay, scrub both together, and jump to the moment that decides the call. There the replay draws the goal-line plane and the measured gap.
 
-**The call is "undetermined."** The ball reached the pylon before the player touched out of bounds in all 64 rebuilds, but the step nearest the sideline landed too close to it to be sure.
-
-**[Walk around it in your browser](https://nfl4d.darioushclapp.com)**, then watch the page rebuild a sample play from three clips. The sample is simulated: the same dive moved 1 meter infield, which makes it a clean touchdown, and the page calls it one.
-
-The full method has rebuilt **one real play**, and there is no surveyed answer to compare it with. The footage isn't mine to share, so only the measured positions are included here.
+The three plays on the page are **computer-drawn**, because broadcast footage isn't mine to share. They show the motion of one real dive, which this program measured from four broadcast angles, so the true distances are known. In one the ball passes close to the pylon, in one well inside it, and in one a foot lands out of bounds first, at the opposite corner of the field. The program was given only the finished clips and a few marks on the field and the ball.
 
 ## How it works
 
-<p>
-<picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/how-it-works-phone-dark.webp">
-  <source media="(max-width: 600px)" srcset="docs/how-it-works-phone-light.webp">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works-dark.webp">
-  <img src="docs/how-it-works-light.webp" width="100%" alt="Five steps. Find the cameras: the field from above, with four cameras aimed at one pylon. Find the ball and the joints: the runner as a stick figure reaching the ball out. Line up the clocks: sight lines miss each other at the wrong timing and meet at the right one. Rebuild the play: the dive drawn in 3D at three moments. Check the call: of 64 rebuilds, 64 have the ball at the pylon before anything lands out, 58 have the nearest step inside, and 36 say touchdown. A call needs 61.">
-</picture>
-</p>
-
-1. **Find the cameras.** Painted lines and pylons have known sizes. Marking them on one frame of each shot is enough to work out where that camera stood and how far it was zoomed in. The program then follows the camera through the rest of the shot.
-2. **Find the ball and the joints.** The ball is tracked in each shot, and a ready-made neural network marks 26 joints on every player.
-3. **Line up the clocks.** Replays run in slow motion at an unknown speed, and the speed can change partway through. At the right timing, the sight lines from different cameras meet at the ball and at the player's joints. At the wrong timing they miss.
-4. **Rebuild the play.** One solver finds the 3D path of the ball and of every joint that fits all cameras, keeps bones the same length and keeps feet out of the ground.
-5. **Check the call.** The whole rebuild is repeated 64 times, with each camera removed in turn and then with every input disturbed. At least 61 must agree, or the answer is "undetermined".
+| | |
+|---|---|
+| <img src="web/pictures/cameras.webp" width="320" alt="A frame of the footage with the solved field lines drawn over the painted ones."> | **Find the cameras.** Painted lines and pylons have known sizes. Marking them on one frame of each clip is enough to work out where that camera stood and how far it was zoomed in. The program then follows the camera through the rest of the clip. |
+| <img src="web/pictures/joints.webp" width="320" alt="The runner with a dot on each joint found, and a box around the ball."> | **Find the runner and the ball.** Two ready-made neural networks find the people and 26 joints on each. The ball is followed by this project's own tracker. |
+| <img src="web/pictures/clocks.webp" width="320" alt="The same instant found in all three clips."> | **Line up the clocks.** Replays run in slow motion at an unknown speed, and the speed can change partway through. At the right timing, the sight lines from different cameras meet at the ball and at the joints. At the wrong timing they miss. |
+| <img src="web/pictures/rebuild.webp" width="320" alt="The solved play in 3D with the measured path of the ball."> | **Rebuild the play.** One solver finds the 3D path of the ball and of every joint that fits all cameras, keeps bones the same length and keeps feet out of the ground. |
+| <img src="web/pictures/call.webp" width="320" alt="The nearest step seen from beyond the sideline, with one dot for the shoe's edge in each repeated rebuild."> | **Check the call.** The whole rebuild is repeated at least 63 times, with each camera removed in turn and then with every input disturbed. At least 95% must agree, or the answer is "undetermined". |
 
 ## Try it
 
-Needs Python 3.12 or newer. The finished replay is included, so this opens it in your browser with nothing to install:
+Needs Python 3.12 or newer. The finished plays are included, so this opens the website on your own computer with nothing to install:
 
 ```bash
 git clone https://github.com/dsclapp6/nfl-4d-replay.git
@@ -39,18 +28,16 @@ cd nfl-4d-replay
 python3 -m replay4d.build
 ```
 
-The replay plays once at real speed, freezes as the ball meets the pylon and swings round it. Then drag to orbit, ctrl-scroll or press + and - to zoom, and scrub time with the bar at the bottom. Space plays and the arrow keys turn the view.
-
 For everything else, install the libraries first: `python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt`
 
 | Command | What it does |
 |---|---|
-| `python selfcheck.py` | Tests the code against made-up plays with known answers: geometry, cameras, clocks, bodies, the call, shot cutting, following the ball and a player, and the website's version. It does not run the neural networks |
+| `python selfcheck.py` | Tests the code against made-up plays with known answers: geometry, cameras, clocks, bodies, the call, shot cutting and following the ball and a player. It does not run the neural networks |
 | `python -m replay4d.drawn` | Draws a play as three cameras would film it and measures it from the pictures |
 | `python -m replay4d.dives` | Rebuilds 17 pretend dives whose answer is known and makes the call |
 | `python -m replay4d.synthetic` | Simulates a pass near the sideline, with air drag, and makes the call |
 | `python -m replay4d.synthetic --sync-ms 5` | The same with cameras 5 ms out of step |
-| `python tools/plant_faults.py` | Breaks the code in 47 ways, one at a time, and counts how many the self-check notices |
+| `python tools/plant_faults.py` | Breaks the code in 51 ways, one at a time, and counts how many the self-check notices |
 | `python -m replay4d.get_models` | Downloads the two networks needed for your own clips (280 MB) |
 
 <details>
@@ -58,14 +45,14 @@ For everything else, install the libraries first: `python3 -m venv .venv && sour
 
 <br>
 
-Expect most clips to fail. The website used to take visitors' clips, and I removed that because it [didn't work well enough](docs/results.md#visitors-own-clips).
+It has worked on one real play, and it needs patience: the marks and the settings matter. Expect most clips to stop with a reason.
 
 You need the live shot and at least one replay from another angle, each with a clear frame of the goal-line corner. Put a video you have the right to use in `footage/`, which git ignores.
 
 1. `python -m replay4d.split footage/my-play.mp4` cuts it into single-camera shots.
 2. `python -m replay4d.click footage/my-play/shot_000.mp4 --frame 166` opens a window for marking the field. Do this once per shot.
 3. Write `footage/my-play/play.json`, which lists the shots (live one first) and where the ball is in a frame or two of each: `{"title": "My play", "shots": {"shot_000": {"ball": [[166, 350, 147]]}}}`. The numbers are the frame, then the ball's position in pixels. [ball.py](replay4d/ball.py) explains the options.
-4. `python -m replay4d.build footage/my-play/play.json` does everything else and opens the replay.
+4. `python -m replay4d.build footage/my-play/play.json` does everything else and opens the play on the website, running on your own computer.
 
 Step 4 also saves the solved play as `bodies.npz` and the call as `call.json`, both next to `play.json`. To make the call again without solving the play again, run `python -m replay4d.call footage/my-play/play.json`.
 
@@ -76,26 +63,34 @@ Check the `.overlay.jpg` pictures it saves next to the clips. If the drawn lines
 </details>
 
 <details>
-<summary><b>Work on the website</b></summary>
+<summary><b>Remake the website's plays and pictures</b></summary>
 
 <br>
 
-It works in Chrome, Firefox and Safari's engine, at phone and desktop sizes, but has not been tried on a physical phone. The page in `web/` runs this same Python code inside the browser, with smaller networks, on the three sample clips and the marks saved with them. [browser.py](replay4d/browser.py) can also rebuild from one angle and find the field from a few marks. Both are experimental, and the page doesn't use them on real footage.
+The page in `web/` is plain files with no build step. It works in Chrome, Firefox and Safari's engine, at phone and desktop sizes, but has not been tried on a physical phone. These need `pip install -r requirements-demo.txt` and `playwright install chromium webkit firefox`.
 
 | Command | What it does |
 |---|---|
-| `python tools/pack_web.py` | Packs the Python code for the page. Run it after changing anything in `replay4d/` |
+| `python tools/stage.py` | Films the plays, solves them from the clips, and writes the results with the truth beside them. `--film` or `--solve` does one half |
+| `python tools/pictures.py` | Makes the pictures on the page and above from those results |
+| `python tools/check_page.py` | Opens the page in three browsers at five sizes, plays every clip to the end, and checks the buttons, the keyboard and a missing file |
 | `python tools/slim_vendor.py` | Strips comments from the three.js files, after updating them |
-| `python tools/record_sample.py` | Films the sample clips again |
-| `python tools/check_page.py` | Opens the page at phone, tablet and desktop sizes and checks that nothing runs off the side. Then it cancels, reloads, breaks files, and runs the sample to its call. Needs `pip install -r requirements-demo.txt` and `playwright install chromium webkit` |
 
-The page needs a server that sends the headers in `web/_headers`. Without them, browsers won't run it.
+**How the clips were chosen.** The plays were set up to differ in what decides them: a ball close to the pylon, a ball well inside it, and a foot over the sideline. The last uses the opposite corner because an earlier version got that corner wrong. I set where each run goes before solving it, and the page shows whatever the solver answered.
 
 </details>
 
 ## Accuracy and limits
 
-These results are from the Python program. The website uses smaller networks, and its results are in [docs/results.md](docs/results.md#the-website).
+**The plays on the page.** They go through every step, from video to call. They are clean drawings with one runner, so they are easier than a broadcast.
+
+| Play | The call | Nearest shoe and the sideline | Distance left for the ball | Typical ball error | Typical joint error |
+|---|---|---|---|---|---|
+| Reach close to the pylon | Touchdown | Inside by 24 cm (16 cm to 31 cm) | Pylon, 10 cm (0 cm to 13 cm) | 1.7 cm | 6.0 cm |
+| Reach well inside the pylon | Touchdown | Inside by 69 cm (62 cm to 78 cm) | Pylon, 20 cm (7 cm to 31 cm) | 1.9 cm | 5.1 cm |
+| Foot down near the sideline | No touchdown | Over by 27 cm (18 cm to 35 cm) | Goal line, 2.34 m (1.84 m to 2.51 m) | 1.5 cm | 5.1 cm |
+
+All three calls match the true answer. Each distance is the true one, with the range from the 63 rebuilds in brackets. The errors count what two or more cameras saw.
 
 **Simulated dives.** The true answer is known because the dives are computer-made, so these are best cases.
 
@@ -106,7 +101,7 @@ These results are from the Python program. The website uses smaller networks, an
 | 90 where a foot taps out of bounds while hidden from every camera, for 1 to 5 frames | No touchdown | **0 called a touchdown** |
 | 40 clean touchdowns, last step 20 to 32 cm inside, the one before 8 to 35 cm | Touchdown | **31 called**, 9 undetermined |
 
-**The real dive.** Nobody knows the true answer, so these only show how well the cameras agree.
+**The real dive.** Its call is "undetermined": the ball reached the pylon in time in every rebuild, but the nearest step was too close to the sideline to be sure. Its measured positions are in [data/real-dive.json](data/real-dive.json). Nobody knows the true answer, so these only show how well the cameras agree.
 
 | Question | Result |
 |---|---|
@@ -126,10 +121,9 @@ These results are from the Python program. The website uses smaller networks, an
 - I changed how steps are measured and which ones count, and the number of rebuilds, after seeing results. The share that must agree stayed at 95%. The [build log](BUILD_LOG.md) has the results before and after.
 - The way the ball points is drawn, not measured. So are the pylon's fall, fingers and faces.
 - Only plays at a goal-line corner work, because finding the cameras relies on the pylon and the lines around it.
-- A play at the opposite corner, with the sideline on the runner's right, comes out reversed left to right.
 - Marking the field and the ball is still done by hand. Some settings fit this play only, such as the colors used to find the ball and the area where the TV graphics sit.
 
-[More results](docs/results.md): simulated passes, why some dives stayed undetermined, and how the website compares.
+[More results](docs/results.md): simulated passes, and why some dives stayed undetermined.
 
 ## The story
 
@@ -139,7 +133,7 @@ Four camera angles of one dive wouldn't line up, by as much as 40 cm, and the re
 
 **Built here:** finding the cameras, following them, lining up the clocks, the 3D solver, the call and the replay page.
 
-**Built on:** [RTMPose and YOLOX](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose) to find people and joints, [three.js](https://threejs.org) to draw, [MakeHuman](https://github.com/makehumancommunity/makehuman) for the player figure, three CC BY models from Poly Pizza, and NumPy, SciPy, OpenCV, ONNX Runtime and Matplotlib. [CREDITS.md](CREDITS.md) lists every author and license.
+**Built on:** [RTMPose and YOLOX](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose) to find people and joints, [three.js](https://threejs.org) to draw, [MakeHuman](https://github.com/makehumancommunity/makehuman) for the player figure, a CC BY helmet from Poly Pizza, and NumPy, SciPy, OpenCV, ONNX Runtime and Matplotlib. [CREDITS.md](CREDITS.md) lists every author and license.
 
 This is a personal project, not affiliated with or endorsed by the NFL, its teams or any broadcaster.
 

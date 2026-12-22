@@ -1,221 +1,153 @@
-// The page: play the real dive, and let the visitor have the engine rebuild the sample play from its three clips.
-const FPS = 30, LONG_SIDE = 640, DOWNLOAD = 88e6;      // FPS and size match replay4d/browser.py
-const $ = (id) => document.getElementById(id);
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+// The demo: a film on the left, the 3D replay on the right, both showing the same instant.
+// ?play=<name> opens a play of your own, rebuilt with python -m replay4d.build.
+import { makePlayer } from './player.js';
+import { makeReplay } from './replay.js';
 
-class Plain extends Error {}                         // its message is a sentence for the visitor
-class Stopped extends Error {}                       // the visitor pressed cancel
+const own = new URLSearchParams(location.search).get('play'), FIRST = 2;                              // the slow-motion camera a play opens with
+const PLAYS = own && /^[a-z0-9-]+$/.test(own) ? [[own, own]] : [['staged-close', 'Reach close to the pylon'], ['staged-inbounds', 'Reach well inside the pylon'], ['staged-stepped-out', 'Foot down near the sideline']];
+const CALLS = { touchdown: 'Touchdown', 'no touchdown': 'No touchdown', undetermined: 'Too close to call' };
+const WHY = {
+  touchdown: 'Here the ball gets there with every step before it inside the sideline.',
+  'no touchdown': 'Here a shoe comes down on the sideline while the ball is still short, and that ends the play.',
+  undetermined: 'Here the repeated rebuilds do not agree on which came first.',
+};
+const $ = (id) => document.getElementById(id), press = (group, on) => group.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', on(b, i)));
+const plays = new Map(), stage = $('replay').parentElement;
+let play, id, camera = FIRST, replay, player, held = null, asked = 0, coming = null;   // coming: the pick that is still loading
 
-// ---- the engine: Python in one worker, the networks in another ----
-let starting = null, workers = [], nextId = 1, onLoad = () => {};
-const waiting = new Map();
-
-function engine() {
-  starting ??= new Promise((ready, failed) => {
-    let up = 0, loaded = 0;
-    const python = new Worker('engine.js', { type: 'module' }), nets = new Worker('net.js', { type: 'module' });
-    workers = [python, nets];
-    const broke = (why) => { const e = new Error(why || 'The engine could not start.'); failed(e); if (workers[0] === python) stopEngine(e); };      // also ends whatever was waiting on it
-    const hear = ({ data }) => {
-      if (data.bytes) { loaded += data.bytes; onLoad(loaded); }
-      else if (data.net) nets.postMessage(data.net, [data.net.port]);
-      else if (data.ready) { if (++up === 2) ready(python); }
-      else if (data.id == null) broke(data.failed);
-      else {
-        const w = waiting.get(data.id);
-        if (data.say) w?.say?.(data.say);
-        else if (data.report) w?.report?.(data.report);
-        else if (w) {
-          waiting.delete(data.id);
-          if (data.refused || data.failed) w.no(new Error(data.refused || data.failed)); else w.ok(data.value);
-        }
-      }
-    };
-    for (const w of workers) { w.onmessage = hear; w.onerror = (e) => broke(e.message); }
-  });
-  return starting;
+/* ---- one clock for both sides: film frames to live frames, along a line that may bend ---- */
+function along(v, x, y) {
+  let i = 0;
+  while (i < x.length - 2 && v > x[i + 1]) i++;
+  return y[i] + (v - x[i]) * (y[i + 1] - y[i]) / (x[i + 1] - x[i]);
 }
+const liveOf = (frame) => along(frame, ...play.clips[camera].clock);
+const frameOf = (live) => along(live, ...[...play.clips[camera].clock].reverse());
+const secondsOf = (live) => (Math.round(frameOf(live)) + 0.5) / fps();
+const fps = () => play.clips[camera].fps;
+// A paused film shows a whole frame; a running one glides between two.
+const now = () => liveOf($('video').paused ? Math.floor(player.time * fps() + 0.01) : player.time * fps());
 
-function stopEngine(why = new Stopped()) {
-  workers.forEach((w) => w.terminate());
-  workers = []; starting = null;
-  for (const w of waiting.values()) w.no(why);
-  waiting.clear();
-}
-
-async function ask(fn, args = [], { films, say, report } = {}) {
-  const python = await engine(), id = nextId++;
-  return new Promise((ok, no) => {
-    waiting.set(id, { ok, no, say, report });
-    python.postMessage({ id, fn, args, films });
-  });
-}
-
-// ---- what is on screen ----
-let step = 'clip', picture = null, shown = 0;        // clip: the page shows the replay. picture: the frame being worked on
-const PAIRS = '17 18 18 19 18 5 18 6 5 7 7 9 6 8 8 10 19 11 19 12 11 13 13 15 12 14 14 16 15 20 16 21 15 24 16 25'.split(' ').map(Number);
-
-function go(name) {
-  step = name;
-  document.body.classList.toggle('busy', name !== 'clip');
-  $('tool').hidden = name === 'clip';
-  for (const d of document.querySelectorAll('[data-step]')) d.hidden = d.dataset.step !== name;
-  $('film').hidden = name !== 'work' || !picture;
-  $('tool').classList.toggle('bare', $('film').hidden);
-  paint();
-}
-
-function doing(what, detail = '', share = null) {
-  if (step !== 'work' || $('film').hidden === !!picture) go('work');
-  if ($('doing').textContent !== what) $('doing').textContent = what;
-  $('detail').textContent = detail;
-  const bar = $('bar');
-  bar.hidden = share === null;
-  if (share !== null) { bar.firstElementChild.style.width = `${100 * share}%`; bar.setAttribute('aria-valuenow', Math.round(100 * share)); }
-}
-
-/** One frame, filling the space it has, with the joints found so far. */
-async function paint() {
-  const c = $('frame'), turn = ++shown, now = picture;
-  if (!now || $('film').hidden) return;
-  const img = await createImageBitmap(now.blob);
-  if (turn !== shown) return img.close();              // a newer frame is on its way
-  const { clientWidth: W, clientHeight: H } = $('film'), [w, h] = now.size, k = Math.min(W / w, H / h), dpr = devicePixelRatio, g = c.getContext('2d');
-  c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
-  g.setTransform(k * dpr, 0, 0, k * dpr, (W - w * k) / 2 * dpr, (H - h * k) / 2 * dpr);
-  g.drawImage(img, 0, 0, w, h);
-  img.close();
-  g.lineWidth = 2.5 / k; g.lineCap = 'round';
-  for (let i = 0; now.bones && i < PAIRS.length; i += 2) {
-    const { kp, score } = now.bones, [a, b] = [PAIRS[i], PAIRS[i + 1]];
-    g.strokeStyle = Math.min(score[a], score[b]) > .3 ? '#f4f0ea' : '#5c5751';
-    g.beginPath(); g.moveTo(kp[2 * a], kp[2 * a + 1]); g.lineTo(kp[2 * b], kp[2 * b + 1]); g.stroke();
+/* ---- distances in words ---- */
+const size = (m) => (Math.abs(m) < 0.995 ? `${Math.round(100 * Math.abs(m))} cm` : `${Math.abs(m).toFixed(2)} m`);
+const about = ([a, b]) => {                             // the middle of all the rebuilds, and how far they reach either way
+  const m = Math.abs(a + b) / 2, off = (b - a) / 2;
+  return m < 0.995 ? `${Math.round(100 * m)} ± ${Math.ceil(100 * off)} cm` : `${m.toFixed(2)} ± ${off.toFixed(2)} m`;
+};
+function facts() {
+  const d = play.deciding, t = play.truth;              // the truth is known only for the staged plays
+  const rows = [['The call', CALLS[play.verdict], t && `True answer: ${CALLS[t.verdict].toLowerCase()}`]];
+  $('moment').disabled = $('mark').hidden = !d;
+  if (d) {
+    const over = (m) => (m > 0 ? 'inside' : 'over'), agree = { touchdown: d.yes, 'no touchdown': d.no }[play.verdict] ?? Math.max(d.yes, d.no);
+    if (d.foot) rows.push(['Nearest shoe to the sideline', `${about(d.foot)} ${over(d.foot[0] + d.foot[1])}`, t && `True distance: ${size(t.foot)} ${over(t.foot)}`]);
+    rows.push(d.short ? ['Ball to goal line, as the shoe lands', about(d.short), t && `True distance: ${size(t.short)}`]
+      : ['Ball to pylon, at the goal line', about(d.wide), t && `True distance: ${size(t.wide)}`]);
+    rows.push(['Repeated rebuilds that agree', `${agree} of ${d.runs}`, `A call needs ${d.need}. ± spans them all`]);
+    $('ruler').textContent = d.short ? `${about(d.short)} to the goal line` : `${about(d.wide)} to the pylon`;
   }
-}
-new ResizeObserver(() => paint()).observe($('film'));
-
-// ---- reading a clip ----
-async function seek(video, t) {
-  await new Promise((ok, no) => {
-    const late = setTimeout(() => no(new Error('The browser stopped reading the clip.')), 20000);
-    video.onseeked = () => { clearTimeout(late); ok(); };
-    video.currentTime = t;
-  });
+  $('why').innerHTML = `<b>The rule:</b> it is a touchdown if the ball reaches the goal line, between the pylons, before the runner touches out of bounds. ${WHY[play.verdict]}`;
+  $('facts').innerHTML = rows.map(([a, b, c]) => `<div><dt>${a}</dt><dd>${b}<span>${c ?? ''}</span></dd></div>`).join('');
 }
 
-async function fetched(path) {
-  const r = await fetch(path).catch(() => null);
-  if (!r?.ok) throw new Plain('The sample did not load. Check your connection.');
-  return r;
+/* ---- both pictures ---- */
+function hold(on) {
+  held = on ? play.deciding.t : null;
+  if (replay) replay.measuring = on;
+  $('ruler').hidden = !on;
+  $('hint').hidden = on;
 }
-
-async function open(path) {
-  const video = document.createElement('video'), blob = await (await fetched(path)).blob();
-  Object.assign(video, { muted: true, playsInline: true, preload: 'auto' });
-  await new Promise((ok, no) => {
-    const bad = () => no(new Plain('This browser can\'t play the sample. A current Chrome, Edge, Firefox or Safari can.'));
-    video.onloadeddata = ok; video.onerror = bad; setTimeout(bad, 20000);
-    video.src = URL.createObjectURL(blob);
-  });
-  return video;
+function draw() {
+  if (!play || !replay) return;
+  const live = held ?? now(), sample = (live - play.t[0]) / (play.t[1] - play.t[0]);
+  if (sample !== draw.shown) replay.show(draw.shown = sample);
+  replay.draw();
 }
+function look(name) {
+  replay.look(name);
+  press($('views'), (b) => b.dataset.view === name);
+}
+function resize() { if (replay) replay.resize(stage.clientWidth, stage.clientHeight); }
 
-/** The clip's frames as JPEGs, showing each one as it comes. */
-async function read(video, alive) {
-  const k = Math.min(1, LONG_SIDE / Math.max(video.videoWidth, video.videoHeight));
-  const size = [video.videoWidth, video.videoHeight].map((v) => Math.round(v * k / 2) * 2);
-  const encoder = new Worker('jpeg.js'), n = Math.max(1, Math.floor(video.duration * FPS)), blobs = [];
+function say(words) { $('wait').textContent = words; $('wait').hidden = !words; }
+
+/** Shows one film of one play, at the live moment given or from its start. */
+async function open(which, cam, { live = null, run = true } = {}) {
+  const mine = ++asked;
+  coming = { which, live, run };
   try {
-    for (let i = 0; i < n; i++) {
-      const t = Math.min((i + .5) / FPS, video.duration - .001);
-      await seek(video, t);
-      alive();
-      if (Math.abs(video.currentTime - t) > .1) throw new Error('The browser jumped to the wrong frame.');
-      const img = await createImageBitmap(video);
-      blobs.push(await new Promise((ok, no) => { encoder.onmessage = (e) => ok(e.data); encoder.onerror = no; encoder.postMessage({ img, size }, [img]); }));
-      alive();
-      if (i % 3 === 0) { picture = { blob: blobs[i], size }; doing('Reading the clips', '', (i + 1) / n); paint(); }
+    if (!plays.has(which)) {
+      const got = await fetch(`plays/${which}.json`);
+      if (!got.ok) throw Error(`plays/${which}.json: ${got.status}`);
+      plays.set(which, await got.json());
     }
-  } finally { encoder.terminate(); URL.revokeObjectURL(video.src); }
-  return { blobs, size };
-}
-
-// ---- rebuilding the sample ----
-let run = 0;                                         // which press of the button this is: cancelling leaves the old one behind
-
-async function sample() {
-  const mine = ++run, alive = () => { if (mine !== run) throw new Stopped(); };
-  const loading = (what) => {
-    doing(what);
-    onLoad = (n) => { if (step === 'work') doing(what, 'Fetching the program, the first time only.', clamp(n / DOWNLOAD, 0, 1)); };
-  };
-  const call = async (...a) => { alive(); const v = await ask(...a); alive(); return v; };
-  try {
-    picture = null;
-    loading('Starting');
-    if (!self.crossOriginIsolated || !self.OffscreenCanvas) throw new Plain('This browser can\'t run the sample. A current Chrome, Edge, Firefox or Safari can.');
-    engine().catch(() => {});                          // fetch it while the clips are being read
-    const angles = await (await fetched('sample/sample.json')).json();
-    onLoad = () => {};
-    for (const [i, a] of angles.entries()) {
-      const video = await open(`sample/${a.file}`);
-      alive();
-      Object.assign(a, await read(video, alive), { name: `a${i}` });
-    }
-    loading('Finding the field');
-    const watch = (a) => (r) => { picture = { blob: a.blobs[r.frame], size: a.size, bones: r }; doing($('doing').textContent, $('detail').textContent, r.share); paint(); };
-    for (const [i, a] of angles.entries()) {
-      await call('drop_shot', [a.name]);
-      await call('add_shot', [a.name, a.rate], { films: await Promise.all(a.blobs.map(async (b) => new Uint8Array(await b.arrayBuffer()))) });
-      picture = { blob: a.blobs[a.key], size: a.size };
-      doing('Finding the field', `Angle ${i + 1} of ${angles.length}.`);
-      paint();
-      await call('fit_field', [a.name, a.fieldFrame, a.marks]);
-      doing('Following the camera', `Angle ${i + 1} of ${angles.length}.`);
-      await call('follow_field', [a.name]);
-      await call('ball_path', [a.name, a.ball]);
-      doing('Finding the runner', `Angle ${i + 1} of ${angles.length}.`);
-      await call('find_carrier', [a.name], { report: watch(a) });
-    }
-    doing('Rebuilding');
-    const say = (text) => {
-      const n = /^disturbed (\d+)/.exec(text);
-      if (n) doing('Testing the call', `Rebuild ${n[1]} of 60.`, n[1] / 60);
-      else if (/^[A-Z]/.test(text) && !text.includes(':')) doing(text);
-    };
-    const play = await call('rebuild', [angles.map((a) => a.name)], { say, report: watch(angles[0]) });
-    go('clip');
-    replay.present(play, true);
+    if (mine !== asked) return;
+    const next = plays.get(which);
+    press($('clips'), (_, i) => PLAYS[i][0] === which);
+    cam = Math.min(cam, next.clips.length - 1);
+    if (id !== which) $('cameras').innerHTML = next.clips.map((_, i) => `<button type="button" data-camera="${i}">Camera ${i + 1}, ${i ? 'slow' : 'live'}</button>`).join('');
+    press($('cameras'), (_, i) => i === cam);
+    player.video.pause();
+    if (!await player.load(`clips/${which}-${next.clips[cam].name}.mp4`, { fps: next.clips[cam].fps, play: false }) || mine !== asked) return;
+    camera = cam;
+    if (id !== which) { play = next; id = which; replay?.load(play); facts(); hold(false); }
+    if (replay) replay.footage = cam;
+    if (play.deciding) $('mark').style.left = `calc(.5rem + (100% - 1rem) * ${secondsOf(play.deciding.t) / $('video').duration})`;
+    draw.shown = null;
+    if (live !== null) player.seek(Math.max(0, secondsOf(live)));
+    if (run && !matchMedia('(prefers-reduced-motion: reduce)').matches) player.toggle();
+    say('');
+    coming = null;
   } catch (e) {
-    if (mine !== run) return;                          // cancelled: the page has moved on
-    console.error(e);
-    stopEngine();
-    $('why').textContent = e instanceof Plain ? e.message : /memory|allocation/i.test(e?.message) ? 'The browser ran out of memory. Close some tabs.' : 'Something broke on our side.';
-    go('stopped');
+    console.warn(e);
+    if (mine === asked) say('This clip did not load. Check your connection and pick it again.');
   }
 }
 
-function close() {
-  run++;
-  stopEngine();
-  picture = null;
-  go('clip');
-}
-$('sample').onclick = $('retry').onclick = sample;
-$('cancel').onclick = $('close').onclick = close;
-$('again').onclick = () => replay.present(story);
+player = makePlayer({ video: $('video'), controls: $('controls'), draw });
+$('controls').insertAdjacentHTML('beforeend', '<button class="btn" type="button" id="moment">Jump to the deciding moment</button>');
+const line = document.createElement('div');
+line.className = 'line';
+const bar = $('controls').querySelector('input');
+bar.replaceWith(line);
+line.append(bar, Object.assign(document.createElement('span'), { id: 'mark', className: 'mark', textContent: 'Deciding moment' }));
+$('clips').innerHTML = PLAYS.map(([name, title]) => `<li><button type="button">${own ? '' : `<img src="pictures/${name}.webp" alt="" width="320" height="180">`}${title}</button></li>`).join('');
+$('clips').querySelectorAll('button').forEach((b, i) => { b.onclick = () => open(PLAYS[i][0], camera); });
+$('cameras').onclick = (e) => {
+  const i = e.target.dataset.camera;
+  if (!i || !play) return;
+  const { which, live, run } = coming ?? { which: id, live: held ?? now(), run: !$('video').paused };
+  open(which, +i, { live, run });
+};
+$('views').querySelectorAll('button').forEach((b) => { b.onclick = () => replay && look(b.dataset.view); });
+$('moment').onclick = () => {
+  if (!play) return;
+  player.video.pause();
+  player.seek(secondsOf(play.deciding.t));
+  hold(true);
+  if (replay) { replay.look('moment'); press($('views'), () => false); }
+  if (stage.getBoundingClientRect().top < 0) stage.scrollIntoView({ block: 'center' });      // on a phone the button sits a screen below the picture
+};
+// Any other way of moving through the film lets go of the deciding moment.
+$('video').addEventListener('play', () => held !== null && hold(false));
+bar.addEventListener('input', () => hold(false));
+addEventListener('keydown', (e) => { if (/^Arrow(Left|Right)$/.test(e.key) && held !== null) hold(false); });
+$('replay').addEventListener('keydown', (e) => {
+  const turn = { ArrowLeft: [-6, 0], ArrowRight: [6, 0], ArrowUp: [0, 5], ArrowDown: [0, -5] }[e.key];
+  if (turn && replay) { e.preventDefault(); e.stopPropagation(); replay.turn(...turn); }
+});
 
-// ---- the replay behind it all ----
-let replay, story, share = 0;
-const risen = setInterval(() => { share += (0.94 - share) * .08; $('loading').style.setProperty('--share', share); }, 100);
-import('./replay.js').then((m) => (replay = m).start()).then((play) => {
-  story = play;
-  $('loading').style.setProperty('--share', 1);
-  setTimeout(() => { replay.open(); for (const s of document.querySelectorAll('.screen')) screens.observe(s); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 350);
-}).catch((e) => {
-  console.error(e);
-  $('loading').className = 'failed';
-  $('loading').firstElementChild.textContent = /webgl/i.test(e.message) ? 'This browser has 3D graphics switched off.' : /^There is no such play/.test(e.message) ? 'There is no such play.' : 'The replay did not load.';
-  $('reload').hidden = false;
-}).finally(() => clearInterval(risen));
-const screens = new IntersectionObserver((seen) => { for (const s of seen) if (s.isIntersecting) replay.chapter([...document.querySelectorAll('.screen')].indexOf(s.target)); }, { threshold: .55 });
+open(PLAYS[0][0], FIRST);
+makeReplay($('replay'), { small: matchMedia('(max-width: 40rem)').matches }).then((made) => {
+  replay = made;
+  replay.onview = () => press($('views'), () => false);
+  new ResizeObserver(resize).observe(stage);
+  resize();
+  if (play) { replay.load(play); replay.footage = camera; draw.shown = null; }
+  replay.look('ball', 0);
+  press($('views'), (b) => b.dataset.view === 'ball');
+}, (e) => {
+  console.warn(e);
+  $('replay').hidden = true;
+  stage.insertAdjacentHTML('beforeend', '<p class="wait">The 3D replay needs WebGL, which this browser has turned off. The footage and the results still work.</p>');
+});

@@ -68,11 +68,11 @@ export function shod(body) {
   const out = { ...body, positions: [...body.positions], skin: [...body.skin], weights: [...body.weights] }, made = [], RINGS = 16, ROUND = 20;
   for (const side of 'lr') {
     const spots = [...new Set(faces)].map((i) => body.positions.slice(3 * i, 3 * i + 3)).filter((p) => (p[0] > 0) === (side === 'l'));
-    const ends = [Math.min(...spots.map((p) => p[2])) - 60, Math.max(...spots.map((p) => p[2])) + 90], sole = Math.min(...spots.map((p) => p[1])) - 70;
+    const ends = [Math.min(...spots.map((p) => p[2])) - 40, Math.max(...spots.map((p) => p[2])) + 50], sole = Math.min(...spots.map((p) => p[1])) - 70;
     const first = out.positions.length / 3, bone = body.bones.indexOf(`foot_${side}`);
     for (let r = 0; r < RINGS; r++) {
       const u = r / (RINGS - 1), z = ends[0] + u * (ends[1] - ends[0]), near = spots.filter((p) => Math.abs(p[2] - z) < 260);
-      const x0 = Math.min(...near.map((p) => p[0])) - 45, x1 = Math.max(...near.map((p) => p[0])) + 45, top = Math.max(...near.map((p) => p[1])) + 45;
+      const x0 = Math.min(...near.map((p) => p[0])) - 15, x1 = Math.max(...near.map((p) => p[0])) + 15, top = Math.max(...near.map((p) => p[1])) + 20;
       const close = Math.sqrt(Math.max(0.02, 1 - (2 * u - 1) ** 8)), mid = (x0 + x1) / 2;                          // rounded off at heel and toe
       for (let k = 0; k < ROUND; k++) {
         const a = 2 * Math.PI * k / ROUND, c = Math.cos(a), s = Math.sin(a), square = (v, e) => Math.sign(v) * Math.abs(v) ** e;
@@ -86,6 +86,18 @@ export function shod(body) {
   out.faces = [...body.faces.slice(0, from), ...made, ...body.faces.slice(from + faces.length)];
   out.groups = body.groups.map((n, i) => (i === part ? made.length / 3 : n));
   return out;
+}
+
+/** A player's number, white on black. */
+function digits() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillRect(0, 0, 256, 256); g.fillStyle = '#fff'; g.font = 'bold 250px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('27', 128, 140, 250);
+  const map = new THREE.CanvasTexture(c);
+  map.generateMipmaps = false; map.minFilter = THREE.LinearFilter;      // the number is cut off sharply at its frame, which would smear smaller copies
+  return map;
 }
 
 export class Figure {
@@ -103,7 +115,7 @@ export class Figure {
     body.groups.forEach((count, i) => { g.addGroup(at, count * 3, i); at += count * 3; });
 
     this.guess = { value: new Float32Array(this.names.length) };
-    this.materials = body.parts.map((part) => this.material(colors[part], part === 'shoe' ? 0.4 : part === 'skin' ? 0.55 : 0.85, part === 'jersey' ? 0.011 : part === 'pants' ? 0.006 : 0));
+    this.materials = body.parts.map((part) => this.material(colors[part], part === 'shoe' ? 0.4 : part === 'skin' ? 0.6 : 0.85, part === 'jersey' ? 0.011 : part === 'pants' ? 0.006 : 0, part === 'jersey' && digits(), colors.number));
     this.mesh = new THREE.SkinnedMesh(g, this.materials);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = this.mesh.receiveShadow = true;
@@ -134,13 +146,15 @@ export class Figure {
     this.joints = Object.fromEntries(JOINTS.map((k) => [k, v()]));
   }
 
-  material(color, roughness, folds) {
+  material(color, roughness, folds, digits, ink) {
     const m = new THREE.MeshStandardMaterial({ color, roughness, transparent: true });
-    m.onBeforeCompile = (s) => {                    // guessed body parts fade to a plain grey
+    m.onBeforeCompile = (s) => {                    // guessed body parts fade to grey
       s.uniforms.guess = this.guess;
+      if (digits) s.uniforms.digits = { value: digits };
       s.vertexShader = `uniform float guess[${this.names.length}];\nvarying float vGuess;\nvarying vec3 vCloth;\n` + s.vertexShader.replace('#include <skinning_vertex>',
         '#include <skinning_vertex>\nvCloth = position;\nvGuess = skinWeight.x * guess[int(skinIndex.x)] + skinWeight.y * guess[int(skinIndex.y)] + skinWeight.z * guess[int(skinIndex.z)];');
       s.fragmentShader = `varying float vGuess;
+        ${digits ? `uniform sampler2D digits;\nconst vec3 inkColor = vec3(${new THREE.Color(ink).toArray().map((x) => x.toFixed(4))});` : ''}
         varying vec3 vCloth;
         float h3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
         float n3(vec3 p) {
@@ -157,9 +171,14 @@ export class Figure {
           float det = dot(sx, r1);
           normal = normalize(abs(det) * normal - sign(det) * (dFdx(high) * r1 + dFdy(high) * r2));
         }`).replace('#include <color_fragment>',
-        '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.068, 0.066), vGuess);');
+        `#include <color_fragment>
+        ${digits ? `{                               // the number, printed through the resting body from the front and from the back
+          vec2 q = vec2((vCloth.z > 0.0 ? 1.0 : -1.0) * vCloth.x, vCloth.y - 0.36) / vec2(0.30, 0.26) + 0.5;
+          if (min(q.x, q.y) > 0.0 && max(q.x, q.y) < 1.0) { diffuseColor.rgb = mix(diffuseColor.rgb, inkColor, texture2D(digits, q).r); }
+        }` : ''}
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.31, 0.32), 0.85 * vGuess);`);
     };
-    m.customProgramCacheKey = () => `folds ${folds}`;
+    m.customProgramCacheKey = () => `folds ${folds} ${digits ? ink : ''}`;
     return m;
   }
 

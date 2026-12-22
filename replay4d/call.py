@@ -18,7 +18,7 @@ import json
 import sys
 from pathlib import Path
 import numpy as np
-from replay4d import body, corner, sync, video
+from replay4d import body, corner, people, sync, video
 from replay4d.people import J, JOINTS
 
 BALL = np.array([0.085, 0.14])      # m: half width and half length of a ball
@@ -33,6 +33,7 @@ SHORTEST_STEP = 1.5    # live frames (50 ms): a foot slowing for less is in the 
 SETTLE = 0.03          # m per live frame (0.9 m/s): a foot that never moves up or down slower than this didn't touch the ground
 HIDDEN = 1.5           # live frames (50 ms) from one sighting of a foot to the next: in that time it can have touched the ground
 REACH = 1.5            # m: a foot lands no further than this to the side of the hips, with room for error
+LIMB = 0.05            # m: half as thick as an arm or a lower leg
 SHOE = 0.02            # m of shoe beyond the toe joints
 AGREE = 0.95           # share of runs that must agree before a call is made
 # Height of a solved joint when that body part touches the ground: the joint is inside the body. A hand is
@@ -53,10 +54,25 @@ def reaches(t, B, known):
         return {}
     fine = np.arange(t[known][0], t[known][-1], 0.02)
     at = np.stack([np.interp(fine, t, B[:, k]) for k in range(3)], 1)
-    box = at - np.clip(at, [-corner.PYLON, -corner.PYLON, 0], [0, 0, corner.PYLON_H])
-    found = dict(pylon=first(fine, np.linalg.norm(box, axis=1) - BALL.mean()),
+    found = dict(pylon=first(fine, pylon_gap(at)),
                  plane=first(fine, np.where(at[:, 1] > -corner.PYLON, at[:, 0] - BALL[0], 1.0)))
     return {k: v for k, v in found.items() if v is not None}
+
+
+def pylon_gap(at):
+    """How far the ball's surface is from the pylon, for ball centers (n, 3)."""
+    return np.linalg.norm(at - np.clip(at, [-corner.PYLON, -corner.PYLON, 0], [0, 0, corner.PYLON_H]), axis=1) - BALL.mean()
+
+
+def knocked(t, B, known, X):
+    """The moment the pylon is run into, by the ball or any part of the carrier's body, or None."""
+    fine = np.arange(t[0], t[-1], 0.05)
+    at = lambda v: np.stack([np.interp(fine, t, v[:, k]) for k in range(3)], 1)
+    gap = np.where(np.interp(fine, t, known) > 0, pylon_gap(at(B)), 1.0)
+    for a, b in people.BONES:
+        for share in np.linspace(0, 1, 6):
+            gap = np.minimum(gap, pylon_gap(at((1 - share) * X[:, a] + share * X[:, b])) + BALL.mean() - LIMB)
+    return first(fine, gap)
 
 
 def ball_scores(t, B, known):
@@ -107,7 +123,7 @@ def stretches(yes):
 
 def steps(t, X, before, views, timing, height=TOE_HEIGHT):
     """Every step up to the dive, and why some may be missing: ([(moment it ends, body part, y of the shoe's outer
-    edge)] in order, [doubts])."""
+    edge, moment it stands still, moment it came down low)] in order, [doubts]). The shoe landed between the last two."""
     found, doubts = [], []
     at, saw = body.sightings(views, timing, t, X)
     start = at[saw.any(1)].min(initial=np.inf)                               # the cameras pick the player up
@@ -118,7 +134,8 @@ def steps(t, X, before, views, timing, height=TOE_HEIGHT):
         toe = X[:, toes[0]]
         move = np.gradient(toe, t, axis=0)
         speed = np.linalg.norm(move[:, :2], axis=1)
-        for a, b in stretches((toe[:, 2] < 0.12) & (speed < 0.06) & (t < before)):
+        low = toe[:, 2] < 0.12
+        for a, b in stretches(low & (speed < 0.06) & (t < before)):
             spots = [planted(views, timing, t, j, t[a], t[b], height) for j in toes]
             judged = all(p is not None for p in spots)
             edge = float(min(p[1] for p in spots) if judged else X[a:b + 1, toes, 1].min()) - SHOE
@@ -126,7 +143,7 @@ def steps(t, X, before, views, timing, height=TOE_HEIGHT):
                 if edge < 0 and np.abs(move[a:b + 1, 2]).min() < SETTLE:          # out, and down rather than passing over
                     doubts.append("a foot may have touched down out of bounds for a moment")
             elif judged:
-                found.append((float(t[b]), f"toe_{side}", edge))
+                found.append((float(t[b]), f"toe_{side}", edge, float(t[a]), float(t[next(i for i, j in stretches(low) if i <= a <= j)])))
             elif near[a:b + 1].any():
                 doubts.append("a step near the sideline was not seen well enough to judge")
         glimpses = np.sort(np.r_[start, at[saw[:, toes].any(1) & (at < before)], before])
@@ -136,12 +153,17 @@ def steps(t, X, before, views, timing, height=TOE_HEIGHT):
 
 
 def events(t, B, known, X, views, timing, height=TOE_HEIGHT):
-    """What happened in one rebuild. `step` is the step that decides: the one nearest the sideline, or None."""
+    """What happened in one rebuild. `step` is the step that decides: the one nearest the sideline, or None. Two distances
+    go with it: `short`, from the ball's front to the goal line as that shoe lands (least, most), and `wide`, from the ball to the
+    pylon when it reaches the end zone."""
     hit = ball_scores(t, B, known)
     if hit is None:
         return None
     found, doubts = steps(t, X, hit[0], views, timing, height)
-    return dict(ball=hit, step=min(found, key=lambda s: s[2]) if found else None, steps=found, doubts=doubts,
+    step = min(found, key=lambda s: s[2]) if found else None
+    seen = step and known.any() and step[4] >= t[known][0]
+    return dict(ball=hit, step=step, steps=found, doubts=doubts, wide=max(0.0, float(pylon_gap(np.array([hit[2]]))[0])),
+                short=[float(x) - BALL[0] for x in np.interp(step[3:], t, B[:, 0])] if seen else None,
                 out=leaves_bounds(t, X, (found[-1][0] if found else t[0]) + 1.5))
 
 
@@ -206,10 +228,11 @@ def judge(r):
               + (f", out {e['out'][0]:.1f}-{e['out'][1]:.1f} ({e['out'][2]})" if e["out"] else ", never out")
               + "".join(f", {d}" for d in e["doubts"])), flush=True)
     good = [e for _, e in runs if e and e["step"]]
-    out = decide([e for _, e in runs]) | dict(main=main, spread=dict(
+    out = decide([e for _, e in runs]) | dict(main=main, feet=[e["step"][2] for e in good], spread=dict(
         ball=span([e["ball"][0] for e in good]), foot=span([e["step"][2] for e in good]),
         out=span([x for e in good if e["out"] for x in e["out"][:2]]),
-        margin=span([e["out"][0] - e["ball"][0] for e in good if e["out"]])))
+        margin=span([e["out"][0] - e["ball"][0] for e in good if e["out"]]),
+        short=span([x for e in good for x in e["short"] or []]), wide=span([e["wide"] for e in good])))
     return out
 
 

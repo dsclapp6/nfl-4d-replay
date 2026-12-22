@@ -1,5 +1,6 @@
-// The corner of the field at night: turf, paint, pylon, floodlights and stands.
-// Scene space: x downfield from the goal line, y up, z = -(distance into the field from the sideline).
+// The corner of the field on a clear afternoon: turf, paint, pylon, sun, sky and stands.
+// Scene space: x downfield from the goal line, y up, z = -side * (distance into the field from the sideline).
+// side is 1 for the corner on the left of someone running at the end zone's far end, -1 for its mirror image.
 import * as THREE from './vendor/three.module.js';
 
 export const YD = 0.9144, IN = 0.0254, PYLON = 4 * IN, PYLON_H = 18 * IN;
@@ -36,7 +37,7 @@ float paint(vec2 p, float e) {
 vec3 grass(vec2 p) {
   float band = smoothstep(-0.03, 0.03, sin(p.x * 3.14159265 / 4.572));
   float patches = noise(p * 0.7) * 0.5 + noise(p * 3.1) * 0.5;
-  return mix(vec3(0.030, 0.052, 0.027), vec3(0.044, 0.072, 0.036), band) * (0.72 + 0.56 * patches);
+  return mix(vec3(0.050, 0.110, 0.030), vec3(0.078, 0.150, 0.044), band) * (0.78 + 0.44 * patches);
 }
 `;
 
@@ -49,25 +50,25 @@ function grounded(material, offset, edit) {
   return material;
 }
 
-function ground(offset) {
+function ground(offset, side) {
   const m = grounded(new THREE.MeshStandardMaterial({ roughness: 0.95, envMapIntensity: 0 }), offset, (s) => {
-    s.vertexShader = 'varying vec2 vSpot;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpot = vec2(transformed.x, -transformed.z);');
+    s.vertexShader = 'varying vec2 vSpot;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nvSpot = vec2(transformed.x, ${(-side).toFixed(1)} * transformed.z);`);
     s.fragmentShader = `varying vec2 vSpot;\n${GROUND}` + s.fragmentShader.replace('#include <color_fragment>', `
       float edge = max(fwidth(vSpot.x), fwidth(vSpot.y));
       float far = smoothstep(0.004, 0.03, edge);
       float grain = mix(0.55 + 0.9 * noise(vSpot * vec2(330.0, 210.0)), 1.0, far);
-      diffuseColor.rgb = mix(grass(vSpot) * grain, vec3(0.56, 0.57, 0.55) * mix(grain, 1.0, 0.6), paint(vSpot, max(edge * 1.5, 0.012)));`);
+      diffuseColor.rgb = mix(grass(vSpot) * grain, vec3(0.72, 0.73, 0.70) * mix(grain, 1.0, 0.6), paint(vSpot, max(edge * 1.5, 0.012)));`);
   });
   const g = new THREE.PlaneGeometry(240, 170);
   g.rotateX(-Math.PI / 2);
-  g.translate(50 * YD, 0, -WIDTH / 2);
+  g.translate(50 * YD, 0, -side * WIDTH / 2);
   const mesh = new THREE.Mesh(g, m);
   mesh.receiveShadow = true;
   return mesh;
 }
 
 /** Blades of grass around the corner, where the cameras get close. */
-function blades(offset, count) {
+function blades(offset, side, count) {
   const g = new THREE.InstancedBufferGeometry(), R = 8;
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 0.5, 0.6, 0.35, -0.5, 0.6, 0.35, 0, 1, 1], 3));
   g.setIndex([0, 1, 2, 0, 2, 3, 3, 2, 4]);
@@ -86,8 +87,8 @@ function blades(offset, count) {
       float wide = 0.0022 + 0.0011 * clamp(away - 1.0, 0.0, 5.0);
       float turn = root.z, lean = position.z * tall * 0.9;
       vec3 transformed = vec3(root.x + cos(turn) * position.x * wide - sin(turn) * lean, position.y * tall, root.y + sin(turn) * position.x * wide + cos(turn) * lean);
-      vec2 spot = vec2(root.x, -root.y);
-      vBlade = mix(grass(spot) * (0.75 + 0.8 * hash(root.zw)), vec3(0.62, 0.63, 0.61), paint(spot, 0.02)) * (0.45 + 0.75 * position.y);`);
+      vec2 spot = vec2(root.x, ${(-side).toFixed(1)} * root.y);
+      vBlade = mix(grass(spot) * (0.75 + 0.8 * hash(root.zw)), vec3(0.80, 0.81, 0.78), paint(spot, 0.02)) * (0.45 + 0.75 * position.y);`);
     s.fragmentShader = 'varying vec3 vBlade;\n' + s.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb = vBlade;')
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;');     // lit like the ground, whichever way a blade faces
   });
@@ -97,7 +98,7 @@ function blades(offset, count) {
   return mesh;
 }
 
-function number(text, x) {
+function number(text, x, side) {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 192;
   const g = c.getContext('2d');
@@ -105,128 +106,101 @@ function number(text, x) {
   g.fillText(text[0], 62, 102); g.fillText(text[1], 194, 102);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(10 * 12 * IN, 6 * 12 * IN),
     new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(c), transparent: true, roughness: 0.95, depthWrite: false }));
-  m.rotation.x = -Math.PI / 2;
-  m.position.set(x, 0.01, -39 * 12 * IN);
+  m.rotation.set(-Math.PI / 2, 0, side > 0 ? 0 : Math.PI);                 // read from the nearer sideline
+  m.position.set(x, 0.01, -side * 39 * 12 * IN);
   m.receiveShadow = true;
   return m;
 }
 
-export function buildField(offset, light) {
+export function buildField(offset, side, light) {
   const field = new THREE.Group();
-  field.add(ground(offset), blades(offset, light ? 50000 : 170000));
-  for (let k = 10; k < 100; k += 10) field.add(number(`${Math.min(k, 100 - k)}`, k * YD + offset[0]));
+  field.add(ground(offset, side), blades(offset, side, light ? 60000 : 200000));
+  for (let k = 10; k < 100; k += 10) field.add(number(`${Math.min(k, 100 - k)}`, k * YD + offset[0], side));
   return field;
 }
 
-export function buildPylon() {
-  const hinge = new THREE.Group(), m = new THREE.Mesh(new THREE.BoxGeometry(PYLON, PYLON_H, PYLON),
-    new THREE.MeshStandardMaterial({ color: '#ff5a0a', roughness: 0.55, emissive: '#ff4a00', emissiveIntensity: 0.22 }));
-  m.position.set(PYLON / 2, PYLON_H / 2, PYLON / 2);
+export function buildPylon(side) {
+  const hinge = new THREE.Group(), m = new THREE.Mesh(new THREE.BoxGeometry(PYLON, PYLON_H, PYLON), new THREE.MeshStandardMaterial({ color: '#ff5510', roughness: 0.6 }));
+  m.position.set(PYLON / 2, PYLON_H / 2, -side * PYLON / 2);
   m.castShadow = m.receiveShadow = true;
   hinge.add(m);
-  hinge.position.set(-PYLON, 0, 0);             // turns about the edge away from the field of play
+  hinge.position.set(-PYLON, 0, side * PYLON);                  // it turns about the edge away from the field of play
   return hinge;
 }
 
-// Where the four light towers stand, how strong each is, and whether it throws a shadow on a small screen.
-const TOWERS = [[-34, 40, 46, 3.6, true], [70, 46, 40, 0.5, true], [-40, 46, -92, 0.8, true], [128, 46, -88, 0.3, false]];
-
-/** Four banks of floodlights. Each throws its own shadow, as in a real stadium at night. */
-export function buildLights(small) {
-  const lights = new THREE.Group();
-  lights.add(new THREE.HemisphereLight('#c9ccd2', '#20251d', 0.22));
-  const halo = document.createElement('canvas');
-  halo.width = halo.height = 128;
-  const g = halo.getContext('2d'), fade = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  for (const [at, a] of [[0, 1], [0.08, 0.5], [0.3, 0.13], [1, 0]]) fade.addColorStop(at, `rgba(255,248,238,${a})`);
-  g.fillStyle = fade; g.fillRect(0, 0, 128, 128);
-  const glare = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(halo), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, opacity: 0.55 });
-  const lamps = [];
-  for (const [x, y, z, power, always] of TOWERS) {
-    const l = new THREE.DirectionalLight('#fff4e6', power);
-    l.position.set(x, y, z); l.target.position.set(1, 0, 0);
-    if (always || !small) {
-      l.castShadow = true;
-      l.shadow.mapSize.setScalar(small ? 1024 : 2048);
-      Object.assign(l.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 20, far: 200 });
-      l.shadow.bias = -0.0004; l.shadow.normalBias = 0.015; l.shadow.radius = 2.5;
-    }
-    lights.add(l, l.target);
-    const bank = new THREE.Object3D();                   // the rows of lamps themselves
-    bank.position.set(x, y, z); bank.lookAt(1, 0, 0); bank.updateMatrix();
-    for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) lamps.push(new THREE.Vector3((i - 3.5) * 1.1, (j - 1.5) * 1.1, 0).applyMatrix4(bank.matrix));
-    const s = new THREE.Sprite(glare);
-    s.position.copy(bank.position); s.scale.setScalar(34);
-    lights.add(s);
-  }
-  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.42, 8, 6), new THREE.MeshBasicMaterial({ color: '#fffaf2', toneMapped: false, fog: false }), lamps.length);
-  lamps.forEach((p, i) => bulbs.setMatrixAt(i, new THREE.Matrix4().setPosition(p)));
-  bulbs.frustumCulled = false;
-  lights.add(bulbs);
-  return lights;
+/** Afternoon sun with the sky around it. The sun stands behind the main cameras' shoulder. */
+export function buildLight(small, side) {
+  const light = new THREE.Group(), sun = new THREE.DirectionalLight('#ffeacb', 4.2);
+  light.add(new THREE.HemisphereLight('#cfe2f5', '#6b7c4e', 1.6));
+  sun.position.set(38, 46, side * 34); sun.target.position.set(1, 0, 0);
+  sun.castShadow = true;
+  sun.shadow.mapSize.setScalar(small ? 2048 : 4096);
+  Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 20, far: 160 });
+  sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.012; sun.shadow.radius = 2;
+  light.add(sun, sun.target);
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    vertexShader: 'varying float up; void main() { up = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying float up;
+      void main() { gl_FragColor = vec4(mix(vec3(0.62, 0.74, 0.86), vec3(0.13, 0.30, 0.62), pow(clamp(up, 0.0, 1.0), 0.55)), 1.0);
+        #include <colorspace_fragment>
+      }`,
+  }));
+  light.add(sky);
+  return light;
 }
 
-/** The stands (assets/stadium.glb) turned and scaled to surround a full-size field, with a crowd of dots. Scenery only: not this play's stadium. */
-export function placeStadium(model, small) {
-  const look = { '20___Default': '#1d1c1c', '14___Default': '#121212', '01___Default': '#242322', 'Material__694': '#171717' };
-  const unused = ['08___Default', '04___Default'];            // the model's own grass
-  const stands = new THREE.Group(), drop = [];
-  model.traverse((o) => {
-    if (!o.isMesh) return;
-    if (unused.includes(o.material.name)) drop.push(o);
-    o.material.color.set(look[o.material.name] ?? '#141312');
-    o.material.roughness = 1; o.material.metalness = 0;
-  });
-  drop.forEach((o) => o.removeFromParent());
-  model.position.set(-27, -31, 0);                            // the middle of its field to the origin
-  stands.add(model);
-  stands.rotation.y = Math.PI / 2;
-  stands.scale.setScalar(1.15);
-  stands.position.set(50 * YD, 0, -WIDTH / 2);
-  stands.updateMatrixWorld(true);
-  // The model is open at one end. Two plain tiers close it behind this end zone.
-  const side = new THREE.Shape([[0, 0], [0, 2.6], [17, 11], [17, 15], [36, 28], [36, 0]].map(([x, y]) => new THREE.Vector2(x, y)));
-  const end = new THREE.Mesh(new THREE.ExtrudeGeometry(side, { depth: 150, bevelEnabled: false }), new THREE.MeshStandardMaterial({ color: '#1d1c1c', roughness: 1 }));
-  end.rotation.y = Math.PI; end.position.set(-19, 0, 50);
-  const scenery = new THREE.Group();
-  end.updateMatrixWorld(true);
-  scenery.add(stands, end, crowd(stands, small ? 6000 : 16000), crowd(end, small ? 1800 : 4500));
-  return scenery;
-}
+// Shirts in the crowd, as red, green and blue.
+const SHIRTS = [[0.8, 0.8, 0.78], [0.75, 0.76, 0.78], [0.12, 0.2, 0.45], [0.3, 0.36, 0.5], [0.45, 0.13, 0.1], [0.35, 0.33, 0.3], [0.12, 0.12, 0.13], [0.55, 0.42, 0.33]];
 
-function crowd(stands, count) {
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), tri = [];
-  let total = 0, seed = 5;
+/** Plain stands on all four sides, with a crowd of dots. Scenery only: not a real stadium. */
+export function buildStands(side, small) {
+  const WALL = 1.4, TIERS = [[2, WALL, 24, 13], [26, 17, 50, 34]];           // from the front of the stand: near, low, far, high
+  const outline = [[0, 0], [0, WALL], ...TIERS.flatMap(([a, b, c, d]) => [[a, b], [c, d]]), [54, 34], [54, 0]].map(([x, y]) => new THREE.Vector2(x, y));
+  const concrete = new THREE.MeshStandardMaterial({ color: '#5d6268', roughness: 1 }), padding = new THREE.MeshStandardMaterial({ color: '#5b7fa8', roughness: 0.9 });
+  const stands = new THREE.Group(), at = [], color = [], END = 9.144 + 9, LONG = 91.44 + 2 * END, WIDE = WIDTH + 2 * 11;
+  let seed = 5;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  stands.traverse((o) => {
-    if (!o.isMesh) return;
-    const p = o.geometry.attributes.position, idx = o.geometry.index, at = (v, i) => v.fromBufferAttribute(p, idx ? idx.getX(i) : i).applyMatrix4(o.matrixWorld);
-    for (let i = 0; i < (idx ? idx.count : p.count); i += 3) {
-      at(a, i); at(b, i + 1); at(c, i + 2);
-      n.subVectors(b, a).cross(c.clone().sub(a));
-      const area = n.length() / 2, slope = Math.abs(n.y) / (2 * area || 1);
-      if (area < 1 || slope < 0.45 || slope > 0.985 || a.y < 1) continue;          // the sloping parts are seats
-      total += area;
-      tri.push([total, a.clone(), b.clone(), c.clone()]);
+  for (const [turn, length, away] of [[0, WIDE, LONG / 2], [Math.PI / 2, LONG, WIDE / 2], [Math.PI, WIDE, LONG / 2], [-Math.PI / 2, LONG, WIDE / 2]]) {
+    const one = new THREE.Group(), depth = length + 100;        // long enough to run into its neighbors at the corners
+    const body = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(outline), { depth, bevelEnabled: false }), concrete);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.2, WALL, depth), padding);
+    body.position.set(away, 0, -depth / 2); wall.position.set(away - 0.1, WALL / 2, 0);
+    one.add(body, wall);
+    one.rotation.y = turn; one.updateMatrixWorld(true);
+    stands.add(one);
+    for (let i = 0; i < (small ? 8000 : 22000); i++) {
+      const [a, b, c, d] = TIERS[random() < 0.5 ? 0 : 1], row = Math.floor(random() * 28) / 28;
+      const p = new THREE.Vector3(away + a + row * (c - a), b + row * (d - b) + 0.55, (random() - 0.5) * (length + 2 * (a + row * (c - a)))).applyMatrix4(one.matrixWorld);
+      const shirt = SHIRTS[Math.floor(random() * SHIRTS.length)], shade = 0.4 + 0.5 * random();
+      at.push(p.x, p.y, p.z); color.push(...shirt.map((x) => x * shade));
     }
-  });
-  const pos = [], col = [];
-  for (let i = 0; i < count && tri.length; i++) {
-    const r = random() * total;
-    let lo = 0, hi = tri.length - 1;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (tri[m][0] < r) lo = m + 1; else hi = m; }
-    let u = random(), v = random(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
-    const [, p, q, s] = tri[lo];
-    pos.push(p.x + u * (q.x - p.x) + v * (s.x - p.x), p.y + u * (q.y - p.y) + v * (s.y - p.y) + 0.5, p.z + u * (q.z - p.z) + v * (s.z - p.z));
-    const shade = 0.05 + 0.2 * random() ** 3;
-    col.push(shade * 1.03, shade, shade * 0.97);
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  const c2 = document.createElement('canvas');
-  c2.width = c2.height = 32;
-  const k = c2.getContext('2d');
-  k.fillStyle = '#fff'; k.arc(16, 16, 15, 0, 7); k.fill();
-  return new THREE.Points(g, new THREE.PointsMaterial({ size: 0.5, vertexColors: true, map: new THREE.CanvasTexture(c2), alphaTest: 0.5 }));
+  const g = new THREE.BufferGeometry(), dot = document.createElement('canvas');
+  g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  dot.width = dot.height = 64;
+  const ink = dot.getContext('2d');
+  ink.fillStyle = '#fff'; ink.ellipse(32, 60, 20, 34, 0, 0, 7); ink.fill();             // shoulders, and a head above them
+  ink.beginPath(); ink.fillStyle = '#b5937c'; ink.arc(32, 14, 10, 0, 7); ink.fill();
+  stands.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 1.05, vertexColors: true, map: new THREE.CanvasTexture(dot), alphaTest: 0.5 })));
+  stands.position.set(50 * YD, 0, -side * WIDTH / 2);
+  return stands;
+}
+
+/** A football, 28 cm long along z, laces up. */
+export function buildBall() {
+  const ball = new THREE.Group(), half = 0.14, wide = 0.083;
+  const leather = new THREE.MeshStandardMaterial({ color: '#6b3216', roughness: 0.62 }), white = new THREE.MeshStandardMaterial({ color: '#f1efe9', roughness: 0.75 });
+  const radius = (z) => wide * Math.max(0, 1 - (z / half) ** 2) ** 0.72;
+  const skin = (from, to, lift, start, sweep, material) => {
+    const line = Array.from({ length: 33 }, (_, i) => { const z = from + (to - from) * i / 32; return new THREE.Vector2(radius(z) + lift, z); });
+    ball.add(new THREE.Mesh(new THREE.LatheGeometry(line, 40, start, sweep).rotateX(Math.PI / 2), material));
+  };
+  skin(-half, half, 0, 0, 2 * Math.PI, leather);
+  for (const s of [-1, 1]) skin(s * 0.088 - 0.009, s * 0.088 + 0.009, 0.0008, Math.PI / 2, Math.PI, white);      // half a band on each side of the laces
+  for (const z of [-3, -2, -1, 0, 1, 2, 3]) ball.add(new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.004, 0.0045), white).translateY(radius(0.013 * z) + 0.001).translateZ(0.013 * z));
+  ball.add(new THREE.Mesh(new THREE.CapsuleGeometry(0.0025, 0.088, 3, 8).rotateX(Math.PI / 2), white).translateY(radius(0.03) + 0.0015));
+  ball.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.material.transparent = true; } });
+  return ball;
 }

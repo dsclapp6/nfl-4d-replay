@@ -36,7 +36,8 @@ class Shot:
         cam, ball = video.read_arrays(f"{base}.track.npz"), video.read_arrays(f"{base}.ball.npz")
         self.blob = blob                                     # the ball was followed together with the glove
         self.name, self.video = Path(base).name, f"{base}.mp4"
-        F = calib.world_flip(bool(cam["mirror"]))            # so that P takes plain corner coordinates
+        self.mirror = bool(cam["mirror"])
+        F = calib.world_flip(self.mirror)                    # so that P takes plain corner coordinates
         self.P = np.concatenate([cam["P"][:, :, :3] @ F, cam["P"][:, :, 3:]], 2)
         self.cam_frames, self.size, self.offset = cam["frames"], cam["size"], cam["offset"]
         self.frames, self.uv = ball["frames"].astype(float), ball["uv"]
@@ -91,7 +92,10 @@ def load_clocks(path):
 
 def load(path):
     play = video.read_play(path)
-    return [Shot(Path(path).parent / name, blob=not shot.get("ball_half")) for name, shot in play["shots"].items()]
+    shots = [Shot(Path(path).parent / name, blob=not shot.get("ball_half")) for name, shot in play["shots"].items()]
+    if len({s.mirror for s in shots}) > 1:
+        raise SystemExit("the shots disagree on which corner of the field this is; recheck the field marks")
+    return shots
 
 
 def focal(P, size):
