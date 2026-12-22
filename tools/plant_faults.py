@@ -71,7 +71,7 @@ FAULTS = [  # file, code, broken code, what it does
 def passes(file=None, code="", broken=""):
     """Does the self-check pass on a copy of the program with this code broken? None if the code is no longer there."""
     with tempfile.TemporaryDirectory() as folder:
-        for part in ("replay4d", "tools", "web/assets", "web/plays", "data", "selfcheck.py"):
+        for part in ("replay4d", "tools", "web/assets", "web/plays", "web/index.html", "README.md", "data", "selfcheck.py"):
             copy = Path(folder) / part
             copy.parent.mkdir(exist_ok=True)
             shutil.copytree(ROOT / part, copy) if (ROOT / part).is_dir() else shutil.copy(ROOT / part, copy)
