@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Stop time. Walk around it.</title>
-<meta name="description" content="Turn clips of a dive at the pylon into a 3D replay you can walk around.">
+<meta name="description" content="A real dive at the pylon, rebuilt in 3D. Stop time and walk around it.">
 <meta name="theme-color" content="#0c0b0a">
 <meta property="og:title" content="Stop time. Walk around it.">
-<meta property="og:description" content="Turn clips of a dive at the pylon into a 3D replay you can walk around.">
+<meta property="og:description" content="A real dive at the pylon, rebuilt in 3D. Stop time and walk around it.">
 <meta property="og:image" content="https://nfl4d.darioushclapp.com/still.jpg">
 <link rel="canonical" href="https://nfl4d.darioushclapp.com/">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -18,7 +18,7 @@
 </head>
 <body data-act="load">
 <canvas id="view" tabindex="0" aria-label="3D replay. Drag, or use the arrow keys, to walk around it."></canvas>
-<p id="loading" role="status"><span>Loading</span></p>
+<p id="loading" role="status"><span>Loading</span> <a class="button main" id="reload" href="/" hidden>Try again</a></p>
 
 <main id="show">
   <section class="screen" id="first">
@@ -26,12 +26,10 @@
       <h1><span>Stop time.</span> <span>Walk around it.</span></h1>
       <p id="call" role="status"><strong id="verdict"></strong> <span id="margin"></span></p>
       <div class="buttons" id="begin">
-        <label class="button main"><input type="file" id="pick" accept="video/*,.mp4,.mov,.m4v,.webm">Use your clip</label>
-        <button type="button" id="sample">Try a sample</button>
+        <button type="button" class="main" id="sample">Try a sample</button>
       </div>
       <div class="buttons" id="after">
-        <button type="button" class="main" id="improve">Add an angle</button>
-        <button type="button" class="again">Start over</button>
+        <button type="button" class="main" id="again">Start over</button>
       </div>
     </div>
   </section>
@@ -48,58 +46,9 @@
 
 <footer><a href="https://github.com/dsclapp6/nfl-4d-replay">GitHub</a> <a href="about.html">About</a> <a href="https://darioushclapp.com">darioushclapp.com</a></footer>
 
-<section id="tool" aria-label="Your clip" hidden>
-  <div id="film">
-    <canvas id="frame" role="img" aria-label="One frame of your clip"></canvas>
-    <div id="handles"></div>
-    <canvas id="loupe" width="300" height="300" aria-hidden="true" hidden></canvas>
-    <button type="button" id="zoom" aria-pressed="false">Zoom in</button>
-  </div>
-  <div id="shots" hidden></div>
-  <div id="scrubber" hidden>
-    <button type="button" id="back" aria-label="One frame back">‹</button>
-    <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Frame">
-    <button type="button" id="ahead" aria-label="One frame ahead">›</button>
-  </div>
-
+<section id="tool" aria-label="Rebuilding the sample" hidden>
+  <div id="film"><canvas id="frame" role="img" aria-label="One frame of the sample"></canvas></div>
   <div id="panel">
-    <div data-step="long" hidden>
-      <h2>Which part?</h2>
-      <p>Slide to just before the dive.</p>
-      <div class="buttons"><button type="button" class="main" id="read">Start here</button><button type="button" class="again">Close</button></div>
-    </div>
-    <div data-step="shots" hidden>
-      <h2>Pick a shot</h2>
-      <p>Choose one that shows the pylon and the runner's whole body.</p>
-      <div class="buttons"><button type="button" class="again">Close</button></div>
-    </div>
-    <div data-step="moment" hidden>
-      <h2>Find the moment</h2>
-      <p>Slide to where the ball meets the pylon.</p>
-      <label class="row">Playback speed
-        <select id="rate"><option value="1">Normal</option><option value="2">Half</option><option value="4">Quarter</option><option value="8">Slower still</option></select></label>
-      <div class="buttons"><button type="button" class="main" id="moment">This is it</button><button type="button" class="again">Close</button></div>
-    </div>
-    <div data-step="field" hidden>
-      <h2>Line up the field</h2>
-      <p id="fit" role="status"></p>
-      <label class="row">Yard line in view
-        <select id="yards"><option value="">None</option></select></label>
-      <div class="buttons"><button type="button" class="main" id="fieldDone" disabled>It fits</button><button type="button" class="again">Close</button></div>
-    </div>
-    <div data-step="ball" hidden>
-      <h2>Mark the ball</h2>
-      <p id="ballNote" role="status"></p>
-      <div id="marks" role="group" aria-label="Marked frames"></div>
-      <div class="buttons"><button type="button" class="main" id="ballDone" disabled>It follows</button><button type="button" class="again">Close</button></div>
-    </div>
-    <div data-step="ready" hidden>
-      <h2 id="readyTitle"></h2>
-      <p id="readyNote"></p>
-      <ul id="angles"></ul>
-      <div class="buttons"><button type="button" class="main" id="rebuild">Rebuild it</button><button type="button" id="moreShot">Add a shot</button>
-        <label class="button"><input type="file" id="moreFile" accept="video/*,.mp4,.mov,.m4v,.webm">Add a clip</label><button type="button" class="again">Close</button></div>
-    </div>
     <div data-step="work" hidden>
       <h2 id="doing" role="status"></h2>
       <p id="detail"></p>
@@ -107,9 +56,9 @@
       <div class="buttons"><button type="button" id="cancel">Cancel</button></div>
     </div>
     <div data-step="stopped" hidden>
-      <h2 id="stopTitle"></h2>
+      <h2>Fumble</h2>
       <p id="why" role="alert"></p>
-      <div class="buttons"><button type="button" class="main" id="fix">Change the marks</button><label class="button main" id="another"><input type="file" id="otherFile" accept="video/*,.mp4,.mov,.m4v,.webm">Try another clip</label><button type="button" class="again">Close</button></div>
+      <div class="buttons"><button type="button" class="main" id="retry">Try again</button><button type="button" id="close">Close</button></div>
     </div>
   </div>
 </section>

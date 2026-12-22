@@ -8,7 +8,7 @@ This is a **3D drawing of a real dive**, rebuilt from four broadcast angles and 
 
 **The call is "undetermined."** The ball reached the pylon before the player touched out of bounds in all 64 rebuilds, but the step nearest the sideline landed too close to it to be sure.
 
-**[Try it in your browser](https://nfl4d.darioushclapp.com)** with your own clip or the sample. The sample is simulated: the same dive moved 1 meter infield, which makes it a clean touchdown, and the page calls it one.
+**[Walk around it in your browser](https://nfl4d.darioushclapp.com)**, then watch the page rebuild a sample play from three clips. The sample is simulated: the same dive moved 1 meter infield, which makes it a clean touchdown, and the page calls it one.
 
 The full method has rebuilt **one real play**, and there is no surveyed answer to compare it with. The footage isn't mine to share, so only the measured positions are included here.
 
@@ -54,9 +54,11 @@ For everything else, install the libraries first: `python3 -m venv .venv && sour
 | `python -m replay4d.get_models` | Downloads the two networks needed for your own clips (280 MB) |
 
 <details>
-<summary><b>Rebuild your own clips</b></summary>
+<summary><b>Rebuild your own clips (experimental)</b></summary>
 
 <br>
+
+Expect most clips to fail. The website used to take visitors' clips, and I removed that because it [didn't work well enough](docs/results.md#visitors-own-clips).
 
 You need the live shot and at least one replay from another angle, each with a clear frame of the goal-line corner. Put a video you have the right to use in `footage/`, which git ignores.
 
@@ -78,14 +80,14 @@ Check the `.overlay.jpg` pictures it saves next to the clips. If the drawn lines
 
 <br>
 
-It works in Chrome, Firefox and Safari's engine, at phone and desktop sizes, but has not been tried on a physical phone. The page in `web/` runs this same Python code inside the browser, with smaller networks. You mark the pylon, a few lines and the ball, and it does the rest. With one angle it gives an approximate replay and never a call, because one camera can't see depth.
+It works in Chrome, Firefox and Safari's engine, at phone and desktop sizes, but has not been tried on a physical phone. The page in `web/` runs this same Python code inside the browser, with smaller networks, on the three sample clips and the marks saved with them. [browser.py](replay4d/browser.py) can also rebuild from one angle and find the field from a few marks. Both are experimental, and the page doesn't use them on real footage.
 
 | Command | What it does |
 |---|---|
 | `python tools/pack_web.py` | Packs the Python code for the page. Run it after changing anything in `replay4d/` |
 | `python tools/slim_vendor.py` | Strips comments from the three.js files, after updating them |
 | `python tools/record_sample.py` | Films the sample clips again |
-| `python tools/check_page.py` | Opens the page at phone, tablet and desktop sizes and checks that nothing runs off the side and the clip is big enough to mark. Needs `pip install -r requirements-demo.txt` and `playwright install chromium webkit` |
+| `python tools/check_page.py` | Opens the page at phone, tablet and desktop sizes and checks that nothing runs off the side. Then it cancels, reloads, breaks files, and runs the sample to its call. Needs `pip install -r requirements-demo.txt` and `playwright install chromium webkit` |
 
 The page needs a server that sends the headers in `web/_headers`. Without them, browsers won't run it.
 
@@ -124,6 +126,7 @@ These results are from the Python program. The website uses smaller networks, an
 - I changed how steps are measured and which ones count, and the number of rebuilds, after seeing results. The share that must agree stayed at 95%. The [build log](BUILD_LOG.md) has the results before and after.
 - The way the ball points is drawn, not measured. So are the pylon's fall, fingers and faces.
 - Only plays at a goal-line corner work, because finding the cameras relies on the pylon and the lines around it.
+- A play at the opposite corner, with the sideline on the runner's right, comes out reversed left to right.
 - Marking the field and the ball is still done by hand. Some settings fit this play only, such as the colors used to find the ball and the area where the TV graphics sit.
 
 [More results](docs/results.md): simulated passes, why some dives stayed undetermined, and how the website compares.

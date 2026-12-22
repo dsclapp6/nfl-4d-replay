@@ -29,5 +29,13 @@ The sample play is computer-made and filmed by three pretend cameras, so the tru
 | Sample play, three angles, in Chromium, Firefox and WebKit | Called a touchdown in all three, by 62 of 63 rebuilds. Foot measured 89 to 123 cm inside. Joints typically 6 cm off, ball 4 to 5 cm |
 | Sample play, one angle at a time | Joints typically 13 to 35 cm off, ball 16 to 50 cm. No call is made from one angle |
 | Page against the same code on a desktop, same frames (measured on the earlier sample) | Joints differ by 0.3 cm typically, ball by 1.1 cm |
-| 6 single broadcast angles it was not tuned on | 2 rebuilt (also confirmed on the page itself), 4 stopped with a reason |
+
+### Visitors' own clips
+
+The website took visitors' clips until December 2026. They failed too often, so that option is gone. The code is still here, as an experiment.
+
+| Test | Result |
+|---|---|
+| 6 single broadcast angles it was not tuned on | 2 rebuilt, 4 stopped with a reason |
 | 2 pairs of broadcast angles it was not tuned on | Both stopped, because the angles did not agree well enough |
+| Final count: a list of 12 broadcast angles, fixed before starting. To stay, 10 had to give a believable replay and none a wrong one | Missed, so stopped after 4 were tried. None gave a believable replay: 1 came out reversed, 1 lost the reach to the pylon, 2 stopped with a reason. Some of these angles were also in the test of 6 |

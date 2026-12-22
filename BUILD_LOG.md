@@ -153,6 +153,18 @@ The real dive still opens the page, and it is still too close to call.
 - **"Can't rebuild this one."** Someone opened a clip of their own, left it halfway, then pressed the sample. The page kept the abandoned clip and tried to rebuild it along with the sample. Every earlier test had started from a fresh page. The page now tells the engine exactly which clips belong to the play.
 - **The man in the background.** He was a sideline official, drawn as a player in a helmet, along with two staff. Anyone who covers less than two metres per second over the play is now left out.
 
+### Taking "Use your clip" off the page
+
+The page let visitors bring their own clip, and I wanted to know how often that works. Before looking, I set a bar: a fixed list of 12 broadcast angles, at least 10 of them giving a believable replay, and none wrong.
+
+It missed. The count stopped after four clips, because by then it couldn't pass. One replay came out as a mirror image of the play. In another, the runner kept the ball at the chest instead of reaching for the pylon. The other two stopped, because no hand could be found near the ball.
+
+The wrong one came from the oldest problem in this log. A goal-line corner and its mirror image look alike, so the program works out which one it is seeing. It then solves every play as if it were the same corner, and nothing turned the finished replay back. The runner ran with the sideline on the wrong side.
+
+So the option is gone, and the page is now the dive and the sample. The code that rebuilt visitors' clips stays in the project as an experiment.
+
+Testing the page by wandering around turned up three ways to get stuck. If the engine crashed after starting, the page waited forever. Pressing Cancel while the sample was loading was undone a moment later. If the 3D code didn't arrive, the page said "Loading" for good. All three now end in one sentence and a button.
+
 ### Was it a touchdown? (still open)
 
 Half of the question has an answer. The ball reached the pylon before anything touched down out of bounds in every rebuild, by about a tenth of a second. The free hand was still in the air.
@@ -178,6 +190,6 @@ The third row is why there are now 64 rebuilds. With 20, one lucky draw decides 
 
 ## What's next
 
-- More plays, from different stadiums. Most clips still get turned away.
+- More plays, from different stadiums. Most clips still get turned away, and a play at the opposite corner comes out reversed.
 - A play with a surveyed answer, to measure real accuracy rather than agreement between cameras.
 - Finding the field lines and the ball without any marking by hand.
