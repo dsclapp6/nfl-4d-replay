@@ -36,8 +36,9 @@ SAMPLE = 0.25                          # px between looks along each direction
 DEEP = 0.1                             # of the ball's length: how far in from the edge it must still be leather
 KNOTS = 7                              # places where a replay's clock may change speed
 EDGE_PX = 1.0                          # px: how exactly an edge can be read
+LINE_OFF = 0.02                        # m: the painted lines themselves, which every camera was placed by, may be off by this
 CAMERA_OFF = 0.03                      # m near the pylon: a whole camera may be off by this, as in call.py
-MOVE, TILT = 0.03, 0.12                # m and radians per half live frame, twice: how sharply path and tilt may bend
+MOVE, TILT = 0.01, 0.12                # m and radians per half live frame, twice: how sharply path and tilt may bend (0.01 is 3.7 g, about what an arm can do)
 
 
 def normals(n):
@@ -81,8 +82,9 @@ def ranges(o, at, draws=400):
         mean, V = ((1 - q) * v[i] + q * v[i + 1] for v in (np.c_[o["ball"], o["tilt"]], o["spread"]))
         v = rng.multivariate_normal(mean, V, draws, method="eigh")
         a = axis(v[:, 3:])
-        goal.append(v[:, 0] - reach(a, [1, 0, 0]))
-        side.append(v[:, 1] - reach(a, [0, 1, 0]))
+        off = rng.normal(0, LINE_OFF, (2, draws))
+        goal.append(v[:, 0] - reach(a, [1, 0, 0]) + off[0])
+        side.append(v[:, 1] - reach(a, [0, 1, 0]) + off[1])
     return np.array(goal), np.array(side)
 
 

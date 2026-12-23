@@ -187,6 +187,36 @@ I still can't publish a frame of the broadcast. But what the program took from e
 
 The other changes came from the same test. The crowd was thousands of colored dots, which looked like static, so it became a plain dark bank and the staged plays were filmed and solved again. The jersey and pants met in a zigzag along the triangles of the body model, which looked like one cutting through the other. They now end along a straight line. And the results table showed the true distance beside a range while the demo showed the measured one, so the two never seemed to agree. The table now has a column for each.
 
+### Piles, and a correction
+
+The next plan was the hardest case: a ball that disappears under several players. A new part of the program keeps thousands of guesses about where the ball could be. Cameras that see it pull the guesses in. Cameras that are blocked rule out every spot they can see. Hands, gravity and ordinary limits on motion do the rest, forward and backward in time.
+
+On 24 simulated piles kept aside for the test, the middle guess was typically 6 cm off (8 on average). Drawing a line between the last and next sightings was 16 cm off (27 on average). The region said to hold the ball nine times in ten held it 89% of the time. It named the right player as the holder in 74% of the frames.
+
+It was also the wrong case. "Pile-up" had meant several players around one close call at the edge of the end zone: a leap for a pass near the line, or a dive at the pylon. Those are the plays that go to review. The pile work stopped there. The method stays, for a ball that is hidden for a moment behind a helmet or an arm.
+
+### Fitting the ball
+
+The replay had the ball a few centimeters away from where the footage showed it. The reason was simple. The program had been following the middle of the glove and the ball together, because both are the same color blob from far away.
+
+It now draws a football-shaped outline, with a length, a width and a tilt, and moves it until its edge lies on the edge in the picture. All four cameras share one ball. Drawn back over the footage, the middle of the ball is typically 1 cm off in three cameras and 0.3 cm in the closest one. The two close-up cameras couldn't be placed well from the paint they showed, so the ball and the pylon now help to place them.
+
+The pylon turned out to be smaller than the rulebook says: about 9 cm wide and 42 cm tall. It also stood 7 cm outside the corner.
+
+Played slowly, the ball jumped 14 cm sideways in one sixtieth of a second, right at the goal line. The fit had been allowed to push the ball harder than any arm can. With a limit near what an arm can do, the jump is gone and the outline fits just as well.
+
+One early version put a camera 150 m away, outside the stadium. The picture matched, so no number complained. Looking at the camera's position did.
+
+### Laying the replay over the footage
+
+A film for each camera now shows the original with the lines, joints and ball drawn on it. It then wipes to the 3D play, drawn from the same camera on the same frame, lets go of the camera and flies around the play. A beam runs straight down from the ball's outline to the grass, with its distance from the lines given as a range. When the ball reaches the goal line, it is 6 to 12 cm past the inside edge of the sideline and still in the air.
+
+These films contain broadcast footage, so they stay on my computer.
+
+### Looking for a play I can show
+
+The page needs a real clip with at least two angles of the same close play, and a license that allows sharing it. Most football online fails the second test, and most of what passes has one angle. Two clips came close. One is a dive at the pylon, but both cameras stand on the same side. The other is a one-handed catch at the sideline, seen from the press box and from behind the end zone, about 90 degrees apart. That one is next.
+
 ### Was it a touchdown? (still open)
 
 Half of the question has an answer. The ball reached the pylon before anything touched down out of bounds in every rebuild, by about a tenth of a second. The free hand was still in the air.
@@ -200,8 +230,9 @@ The other half doesn't. The last step moved around as the method improved:
 | Old cameras, glove and ball counted as doubt | 19 of 20 | Touchdown, by the narrowest margin |
 | Corrected cameras, 64 rebuilds instead of 20 | 58 of 64 | Undetermined |
 | Every step judged, not only the last | 58 of 64 | Undetermined |
+| Ball fitted by its outline, close-ups placed again | 61 of 64 | Undetermined |
 
-The third row is why there are now 64 rebuilds. With 20, one lucky draw decides the answer. The foot is most likely about 11 cm inside, but the rebuilds run from 9 cm out to 26 cm in. One sharp camera looking straight along the sideline would probably settle it.
+The third row is why there are now 64 rebuilds. With 20, one lucky draw decides the answer. The foot is most likely about 12 cm inside, but the rebuilds run from 4 cm out to 26 cm in. One sharp camera looking straight along the sideline would probably settle it.
 
 ## What it taught
 

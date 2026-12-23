@@ -30,11 +30,12 @@ function stand(P, w, h) {
   camera.projectionMatrix.copy(M).multiply(camera.matrixWorld);
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 }
-window.shoot = (jobs, W, H) => jobs.map(({ at, views, bare }) => {
+window.shoot = (jobs, W, H) => jobs.map(({ at, views, bare, fade }) => {
   // each job: one picture, the average of a few moments while the shutter is open
   const mix = Object.assign(document.createElement('canvas'), { width: W, height: H }), g = mix.getContext('2d');
   at.forEach((k, i) => {
     replay.show(k);
+    if (fade != null) for (const p of replay.people) if (p.figure.mesh.visible) p.figure.fade(Math.min(fade, p.figure.materials[0].opacity));      // see-through players, so nothing hides the ball
     if (bare) scene.children.find((o) => o.isGroup && o.name === 'ball').visible = false;
     if (views[i].P) { stand(views[i].P, ...views[i].size); renderer.render(scene, camera); g.globalAlpha = 1 / (i + 1); g.drawImage(renderer.domElement, 0, 0); return; }
     const [eye, aim, fov] = views[i];

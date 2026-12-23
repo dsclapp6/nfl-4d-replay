@@ -214,7 +214,7 @@ def fitted_ball(r, rng=None):
     if rng is not None:
         size, way = np.linalg.eigh(o["spread"])
         root = way @ (np.sqrt(np.maximum(size, 0))[:, :, None] * way.transpose(0, 2, 1))
-        v = v + root @ rng.normal(size=5)
+        v = v + root @ rng.normal(size=5) + np.r_[rng.normal(0, outline.LINE_OFF, 2), 0, 0, 0]
     return np.stack([np.interp(t, o["t"], x) for x in v.T], 1), (t >= o["t"][2]) & (t <= o["t"][-3])
 
 

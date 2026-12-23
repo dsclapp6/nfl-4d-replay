@@ -27,14 +27,15 @@ YELLOW, WHITE, LINES = (255, 210, 62), (245, 245, 245), (111, 195, 242)
 def describe(r, folder, o, play):
     """The play for the replay: the fitted ball and its tilt, the older path where the outline was not fitted."""
     F, t, d = calib.world_flip(r["shots"][0].mirror), r["t"], video.read_arrays(folder / "bodies.npz")
-    fitted = (t >= o["t"][1]) & (t <= o["t"][-3])
+    last = max(r["timing"][s.name].live(o["frame"][o["shot"] == i]).max(initial=0) for i, s in enumerate(r["shots"]))
+    fitted = (t >= o["t"][1]) & (t <= last)                                    # up to the last picture that shows any of the ball's edge
     into = np.clip((t - o["t"][1]) / 4, 0, 1)[:, None]                       # two live frames to go from one path to the other
     at = lambda v: np.stack([np.interp(t, o["t"], x) for x in v.T], 1)
     ball = into * at(o["ball"]) + (1 - into) * r["Xb"][:, 0]
     a = outline.axis(at(o["tilt"]))
     out = export.describe(r, video.read_json(folder / "call.json"), d["ball_seen"], [d[f"seen{i}"] for i in range(len(r["Xs"]))], 30)
     out.update(ball=(ball @ F).tolist(), ballAxis=(a @ F).tolist(), ballSeen=np.where(fitted, 2, np.minimum(d["ball_seen"], 1)).tolist(),
-               pylonDown=None, deciding=None, pylon=play.get("pylon"))
+               pylonDown=play.get("pylon_down"), deciding=None, pylon=play.get("pylon"))
     for p in out["people"]:
         p.update(play.get("looks", {}).get(str(p["solved"]), {}))
     return out, ball, a, fitted
@@ -50,7 +51,7 @@ def draw(img, P, box, joints, ball):
     s = np.linspace(0, 1, 60)[:, None]
     path(np.c_[-9 + 29 * s, 0 * s, 0 * s], LINES)
     path(np.c_[0 * s, 20 * s, 0 * s], LINES)
-    for a in range(8):
+    for a in range(8 * (box is not None)):
         for b in range(a):
             if bin(a ^ b).count("1") == 1:
                 path(box[[a, b]], LINES, 1)
@@ -82,8 +83,8 @@ def distance(goal, side):
     return "Ball: " + words(goal, "before", "over", "the goal line") + ", " + words(side, "inside", "over", "the sideline")
 
 
-def flight(P, size, target, seconds):
-    """Cameras that leave a solved camera, circle the target and come close: [(3, 4)] in W by H pixels."""
+def flight(P, size, targets):
+    """Cameras that leave a solved camera, circle the target, one point per picture, and come close: [(3, 4)] in W by H pixels."""
     M = P / np.linalg.norm(P[2, :3])
     Q, R = np.linalg.qr(M[::-1, :3].T)                                        # M = K @ turn, K upper triangular
     K, turn = R.T[::-1, ::-1], Q.T[::-1]
@@ -92,17 +93,16 @@ def flight(P, size, target, seconds):
     C = -np.linalg.solve(M[:, :3], M[:, 3])
     K = np.diag([W / size[0], H / size[1], 1]) @ K
     f0, mid0 = (K[0, 0] + K[1, 1]) / 2, K[:2, 2]
-    facing = lambda c: geom.look_at(c, target, 1, (W, H))[1]
-    first = facing(C)
-    off = Rotation.from_matrix(turn @ first.T).as_rotvec()
-    v = C - target
+    facing = lambda c, target: geom.look_at(c, target, 1, (W, H))[1]
+    off = Rotation.from_matrix(turn @ facing(C, targets[0]).T).as_rotvec()
+    v = C - targets[0]
     far, az, up = np.linalg.norm(v), np.arctan2(v[1], v[0]), np.arcsin(v[2] / np.linalg.norm(v))
-    out, n = [], int(seconds * FPS)
-    for i in range(n):
-        u = i / (n - 1)
+    out = []
+    for i, target in enumerate(targets):
+        u = i / (len(targets) - 1)
         e = np.clip(u / 0.45, 0, 1)
         e = e * e * (3 - 2 * e)
-        d, lift = far * (4.2 / far) ** e, up + (0.42 - up) * e
+        d, lift = far * (4.2 / far) ** e, up + (0.55 - up) * e
         turned = az + 2 * np.pi * u * u * (3 - 2 * u)
         c = target + d * np.array([np.cos(lift) * np.cos(turned), np.cos(lift) * np.sin(turned), np.sin(lift)])
         wide = f0 / far * d                                                   # keeps the players the same size as the lens gets shorter
@@ -110,7 +110,7 @@ def flight(P, size, target, seconds):
         Kc = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1.0]])
         Kc[0, 0] = Kc[1, 1] = wide * (near / (f0 / far * 4.2)) ** e
         Kc[:2, 2] = mid0 * (1 - e) + np.array([W / 2, H / 2]) * e
-        T = Rotation.from_rotvec(off * (1 - e)).as_matrix() @ facing(c)
+        T = Rotation.from_rotvec(off * (1 - e)).as_matrix() @ facing(c, target)
         out.append(Kc @ np.c_[T, -T @ c])
     return out
 
@@ -123,8 +123,7 @@ def main(path, *only):
     t, F, box = r["t"], calib.world_flip(r["shots"][0].mirror), place.pylon(play)
     flip = np.diag([*np.diag(F), 1.0]) if np.allclose(F, np.diag(np.diag(F))) else None
     assert flip is not None
-    goal = outline.ranges(o, t[fitted])
-    cross = float(t[fitted][np.argmax(np.median(goal[0], 1) < 0)])            # the ball's front reaches the goal line
+    cross = call.first(t[fitted], (ball[:, 0] - outline.reach(a, [1, 0, 0]))[fitted])      # the ball's front reaches the goal line
     (folder / "lineup").mkdir(exist_ok=True)
     at = lambda v, x: (lambda k: (1 - k % 1) * v[int(k)] + (k % 1) * v[min(int(k) + 1, len(v) - 1)])(np.clip((x - t[0]) / STEP, 0, len(t) - 1.001))
     for s in r["shots"]:
@@ -142,18 +141,16 @@ def main(path, *only):
             real.append(img.copy())
             known = fitted[np.abs(t - x).argmin()]
             seen = [q["solved"] for q in shown["people"] if q["from"] <= (x - t[0]) / STEP <= q["to"]]
-            draw(img, p, box, [(i, at(r["Xs"][i], x)) for i in seen], (at(ball, x), at(a, x) / np.linalg.norm(at(a, x))) if known else None)
+            draw(img, p, box if x < play.get("pylon_down", np.inf) else None, [(i, at(r["Xs"][i], x)) for i in seen], (at(ball, x), at(a, x) / np.linalg.norm(at(a, x))) if known else None)
             lined.append(img)
         hold = np.maximum(1, np.round(SLOW * np.gradient(live))).astype(int)   # so every camera runs at the same slow speed
-        end = at(ball, cross) * [1, 1, 0.9]
-        fly = flight(P[np.abs(live - cross).argmin()], s.size, end, FLY)
+        # The flight: stands still at the crossing, goes back and through the play again in slow motion, and ends on the crossing.
+        u = np.linspace(0, 1, int(FLY * FPS))
+        moment = np.interp(u, [0, .32, .42, .85, .92, 1], [cross, cross, t[fitted][0], t[fitted][-1], cross, cross])
+        fly = flight(P[np.abs(live - cross).argmin()], s.size, np.array([at(ball, x) for x in moment]) * [1, 1, 0.9])
         jobs = [dict(at=[(x - t[0]) / STEP], views=[dict(P=(p @ flip).tolist(), size=[W, H])]) for x, p in zip(live, big)]
-        # The flight: stands still at the crossing, runs through the play again in slow motion, and ends on the crossing.
-        u = np.linspace(0, 1, len(fly))
-        x0 = t[fitted][0]
-        moment = np.where(u < 0.4, cross, np.where(u < 0.85, x0 + (t[fitted][-1] - x0) * np.clip((u - 0.4) / 0.45, 0, 1), cross))
-        moment = np.where((u >= 0.4) & (u < 0.85), np.minimum(moment, t[fitted][-1]), cross)
-        jobs += [dict(at=[(x - t[0]) / STEP], views=[dict(P=(p @ flip).tolist(), size=[W, H])]) for x, p in zip(moment, fly)]
+        fade = np.interp(u, [0, .15, .25, .37, .42, .85, .9, 1], [1, 1, .3, .3, 1, 1, .3, .3])
+        jobs += [dict(at=[(x - t[0]) / STEP], views=[dict(P=(p @ flip).tolist(), size=[W, H])], fade=v) for x, p, v in zip(moment, fly, fade)]
         ours = list(film(shown, jobs, (W, H)))
         name = folder / "lineup" / f"{s.name}.mp4"
         out = imageio_ffmpeg.write_frames(str(name), (W, H), fps=FPS, codec="libx264", pix_fmt_out="yuv420p", output_params=["-crf", "17"])
@@ -172,8 +169,8 @@ def main(path, *only):
         for img in [ours[mid]] * int(0.5 * FPS):
             out.send(caption(img, "Our 3D play").tobytes())
         for x, img in zip(moment, ours[len(use):]):
-            k = np.abs(t[fitted] - x).argmin()
-            out.send(caption(img, "Our 3D play, free camera", distance(goal[0][k], goal[1][k])).tobytes())
+            goal, side = outline.ranges(o, [x])
+            out.send(caption(img, "Our 3D play, free camera", distance(goal[0], side[0])).tobytes())
         out.close()
         print(f"{name}: {len(use)} pictures of the play", flush=True)
 
