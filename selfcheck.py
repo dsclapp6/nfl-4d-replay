@@ -377,10 +377,11 @@ for side in (1, -1):
         assert np.abs(geom.project(again, ours)[0] - geom.project(cam, true)[0]).max() < 1 and out["side"] == side, side
 
 #     Which moment decides, and the distance that goes with it.
-runs = lambda verdict, foot, step=(165, "toe_l", 0.1, 160, 158): dict(verdict=verdict, runs=64, need=61, touchdown=40, no_touchdown=10, in_doubt=0,
+runs = lambda verdict, foot, step=(165, "toe_l", 0.1, 160, 158): dict(verdict=verdict, runs=64, need=61, touchdown=40, no_touchdown=10, in_doubt=0, foot_inside=50,
     main=dict(ball=(170, "pylon", 0), step=step, out=None), spread=dict(foot=foot, margin=None, short=[1.4, 1.6], wide=[0, 0.02]))
 assert export.deciding(runs("touchdown", [0.1, 0.3]))["t"] == 170 and "wide" in export.deciding(runs("touchdown", [0.1, 0.3]))
 assert export.deciding(runs("no touchdown", [-0.3, -0.1]))["t"] == 159 and "short" in export.deciding(runs("undetermined", [-0.1, 0.1]))
+assert export.deciding(runs("undetermined", [-0.1, 0.1]))["shoe"] == "toe_l" and "shoe" not in export.deciding(runs("touchdown", [0.1, 0.3]))
 assert export.deciding(runs("no touchdown", [0.1, 0.3]))["t"] == 170 == export.deciding(runs("undetermined", None, None))["t"]
 walk = np.linspace(0, 1, 50)[:, None] * [1.0, 0, 0]
 assert export.stands(walk, 1) and not export.stands(5 * walk, 1), "a bystander is told from a runner by how far they get"
@@ -391,24 +392,30 @@ build.run("sync", [], [], [])
 build.run("calib", [], ["selfcheck.py"], ["selfcheck.py"])
 assert ran == ["replay4d.sync"], ran
 
-#     The plays on the website: the call matches what was staged, the truth lies inside the range shown, and the ball stays in one hand.
-published = sorted((Path(__file__).parent / "web" / "plays").glob("staged-*.json"))
-assert len(published) == 3
+#     The plays on the website: the staged ones are called as they were staged, the truth lies inside the range shown, and the ball
+#     stays in one hand. The tables on the page and in the README say what the results say.
+def about(r):
+    """The middle of a range and how far it reaches either way, rounded as the page does (app.js)."""
+    m, off = abs(sum(r)) / 2, (r[1] - r[0]) / 2
+    return f"{int(100 * m + 0.5)} ± {int(np.ceil(100 * off))} cm" if m < 0.995 else f"{m:.2f} ± {off:.2f} m"
+
+
+size, over = lambda m: f"{int(100 * abs(m) + 0.5)} cm" if abs(m) < 0.995 else f"{abs(m):.2f} m", lambda m: "inside" if m > 0 else "over"
+published = [Path(__file__).parent / "web" / "plays" / f"{n}.json" for n in ("real-dive", "staged-close", "staged-inbounds", "staged-stepped-out")]
 for file in published:
     p = json.loads(file.read_text())
-    d, truth = p["deciding"], p["truth"]
-    assert p["verdict"] == truth["verdict"], file.name
-    for k in {"foot", "wide", "short"} & set(d):
-        assert d[k][0] <= truth[k] <= d[k][1], (file.name, k, d[k], truth[k])
-    seen, joints = np.array(p["ballSeen"]) > 0, np.reshape(p["people"][0]["joints"], (p["n"], 26, 3)) / 1000
-    gap = np.stack([np.linalg.norm(joints[:, J[f"wrist_{s}"]] - np.array(p["ball"]), axis=1) for s in "lr"])[:, seen]
-    assert gap.min(0).max() < 0.25 and len(set(gap.argmin(0))) == 1, (file.name, gap.min(0).max())
-    #  ... and the tables on the page and in the README say what the results say.
-    size = lambda m: f"{100 * m:.0f} cm" if m < 0.995 else f"{m:.2f} m"
-    both = lambda true, r: f"{size(abs(true))} (" + " to ".join(size(m) for m in sorted(np.abs(r))) + ")"
-    ball, where = ("short", "Goal line") if "short" in d else ("wide", "Pylon")
-    cells = [p["title"], p["verdict"].capitalize(), ("Inside" if truth["foot"] > 0 else "Over") + f" by {both(truth['foot'], d['foot'])}",
-             f"{where}, {both(truth[ball], d[ball])}", *(f"{p['errors'][k][0]:.1f} cm" for k in ("ball", "joints"))]
+    d, truth = p["deciding"], p.get("truth")
+    ball, where = ("short", "to the goal line") if "short" in d else ("wide", "to the pylon")
+    known = ["Not known"] * 4
+    if truth:
+        assert p["verdict"] == truth["verdict"], file.name
+        for k in ("foot", ball):
+            assert d[k][0] <= truth[k] <= d[k][1], (file.name, k, d[k], truth[k])
+        known = [f"{size(truth['foot'])} {over(truth['foot'])}", f"{size(truth[ball])}", *(f"{p['errors'][k][0]:.1f} cm" for k in ("ball", "joints"))]
+        seen, joints = np.array(p["ballSeen"]) > 0, np.reshape(p["people"][0]["joints"], (p["n"], 26, 3)) / 1000
+        gap = np.stack([np.linalg.norm(joints[:, J[f"wrist_{s}"]] - np.array(p["ball"]), axis=1) for s in "lr"])[:, seen]
+        assert gap.min(0).max() < 0.25 and len(set(gap.argmin(0))) == 1, (file.name, gap.min(0).max())
+    cells = [p.get("title", "Real broadcast play"), p["verdict"].capitalize(), f"{about(d['foot'])} {over(sum(d['foot']))}", known[0], f"{about(d[ball])} {where}", *known[1:]]
     for page, row in ("README.md", "| " + " | ".join(cells) + " |"), ("web/index.html", "<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>"):
         assert row in (Path(__file__).parent / page).read_text(), f"{page} should say {row}"
 

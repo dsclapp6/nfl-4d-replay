@@ -132,6 +132,7 @@ if __name__ == "__main__":
     close, inside, out = (Play(f"staged-{n}") for n in ("close", "inbounds", "stepped-out"))
     for name, play in (("staged-close", close), ("staged-inbounds", inside), ("staged-stepped-out", out)):
         save(name, play.frame("goalline", 17)[0], (320, 180))
+    save("real-dive", video.read_frame(ROOT / "web" / "clips" / "real-dive-shot_002.mp4", 60), (320, 180))
     cameras(close, "goalline", 13)
     joints(out, "endzone", 13)
     clocks(close, 16)

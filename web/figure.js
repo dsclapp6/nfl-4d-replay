@@ -100,6 +100,20 @@ function digits() {
   return map;
 }
 
+/** The model's clothes end along the edges of its triangles, in a zigzag. This ends them along a straight line on the resting
+ *  body instead: shader code for each part, that picks the color by which side of the hem a spot is on. */
+function hems(joints, colors) {
+  const color = (part) => `vec3(${new THREE.Color(colors[part]).toArray().map((x) => x.toFixed(4))})`;
+  const above = (at, high, low) => `diffuseColor.rgb = mix(${color(low)}, ${color(high)}, smoothstep(-1.0, 1.0, (vCloth.y - ${at}) / max(fwidth(vCloth.y), 1e-5)));`;
+  const [a, b] = [joints.shoulder_l, joints.elbow_l], arm = b.map((x, i) => x - a[i]), long = arm.reduce((s, x) => s + x * x, 0);
+  const sleeve = `if (abs(vCloth.x) > 0.2 && vCloth.y > 0.24) {
+    float down = dot(vec3(abs(vCloth.x), vCloth.yz) - vec3(${a.map((x) => x.toFixed(4))}), vec3(${arm.map((x) => (x / long).toFixed(4))}));
+    diffuseColor.rgb = mix(${color('jersey')}, ${color('skin')}, smoothstep(-1.0, 1.0, (down - 0.6) / max(fwidth(down), 1e-5)));
+  }`;
+  const waist = above('0.18', 'jersey', 'pants'), knee = above('-0.357', 'pants', 'sock');
+  return { skin: sleeve, jersey: `${sleeve} else { ${waist} }`, pants: `if (vCloth.y > 0.0) { ${waist} } else { ${knee} }`, sock: knee };
+}
+
 export class Figure {
   constructor(body, helmet, colors) {
     this.names = body.bones;
@@ -115,7 +129,8 @@ export class Figure {
     body.groups.forEach((count, i) => { g.addGroup(at, count * 3, i); at += count * 3; });
 
     this.guess = { value: new Float32Array(this.names.length) };
-    this.materials = body.parts.map((part) => this.material(colors[part], part === 'shoe' ? 0.4 : part === 'skin' ? 0.6 : 0.85, part === 'jersey' ? 0.011 : part === 'pants' ? 0.006 : 0, part === 'jersey' && digits(), colors.number));
+    const seams = hems(body.joints, colors);
+    this.materials = body.parts.map((part) => this.material(colors[part], part === 'shoe' ? 0.4 : part === 'skin' ? 0.6 : 0.85, part === 'jersey' ? 0.011 : part === 'pants' ? 0.006 : 0, part === 'jersey' && digits(), colors.number, seams[part] ?? ''));
     this.mesh = new THREE.SkinnedMesh(g, this.materials);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = this.mesh.receiveShadow = true;
@@ -146,7 +161,7 @@ export class Figure {
     this.joints = Object.fromEntries(JOINTS.map((k) => [k, v()]));
   }
 
-  material(color, roughness, folds, digits, ink) {
+  material(color, roughness, folds, digits, ink, hem) {
     const m = new THREE.MeshStandardMaterial({ color, roughness, transparent: true });
     m.onBeforeCompile = (s) => {                    // guessed body parts fade to grey
       s.uniforms.guess = this.guess;
@@ -172,13 +187,14 @@ export class Figure {
           normal = normalize(abs(det) * normal - sign(det) * (dFdx(high) * r1 + dFdy(high) * r2));
         }`).replace('#include <color_fragment>',
         `#include <color_fragment>
+        ${hem}
         ${digits ? `{                               // the number, printed through the resting body from the front and from the back
           vec2 q = vec2((vCloth.z > 0.0 ? 1.0 : -1.0) * vCloth.x, vCloth.y - 0.36) / vec2(0.30, 0.26) + 0.5;
           if (min(q.x, q.y) > 0.0 && max(q.x, q.y) < 1.0) { diffuseColor.rgb = mix(diffuseColor.rgb, inkColor, texture2D(digits, q).r); }
         }` : ''}
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.31, 0.32), 0.85 * vGuess);`);
     };
-    m.customProgramCacheKey = () => `folds ${folds} ${digits ? ink : ''}`;
+    m.customProgramCacheKey = () => `folds ${folds} ${digits ? ink : ''} ${hem}`;
     return m;
   }
 

@@ -6,7 +6,9 @@ Rebuilds a goal-line play in 3D from the camera angles that filmed it, measures 
 
 **[Open the demo](https://nfl4d.darioushclapp.com).** The footage and the 3D replay play side by side, in step. You can turn the replay, scrub both together, and jump to the moment that decides the call. There the replay draws the goal-line plane and the measured gap.
 
-The three plays on the page are **computer-drawn**, because broadcast footage isn't mine to share. They show the motion of one real dive, which this program measured from four broadcast angles, so the true distances are known. In one the ball passes close to the pylon, in one well inside it, and in one a foot lands out of bounds first, at the opposite corner of the field. The program was given only the finished clips and a few marks on the field and the ball.
+The first play is **a real broadcast dive**, rebuilt from its four camera angles. Broadcast footage isn't mine to share, so the page shows line drawings of what the program took from each camera, and links to the club's own upload. The answer for that play is "undetermined".
+
+The other three are **computer-drawn**, with the runner's measured motion from the real dive. Their true distances are known, so the program's answers can be checked. In one the ball passes close to the pylon, in one well inside it, and in one a foot lands out of bounds first, at the opposite corner of the field. The program was given only the finished clips and a few marks on the field and the ball.
 
 ## How it works
 
@@ -72,6 +74,7 @@ The page in `web/` is plain files with no build step. It works in Chrome, Firefo
 | Command | What it does |
 |---|---|
 | `python tools/stage.py` | Films the plays, solves them from the clips, and writes the results with the truth beside them. `--film` or `--solve` does one half |
+| `python tools/broadcast.py` | Puts the real dive on the page: its replay, and line drawings of what each camera gave. Needs the solved play, which isn't in this repo |
 | `python tools/pictures.py` | Makes the pictures on the page and above from those results |
 | `python tools/check_page.py` | Opens the page in three browsers at five sizes, plays every clip to the end, and checks the buttons, the keyboard and a missing file |
 | `python tools/slim_vendor.py` | Strips comments from the three.js files, after updating them |
@@ -82,15 +85,16 @@ The page in `web/` is plain files with no build step. It works in Chrome, Firefo
 
 ## Accuracy and limits
 
-**The plays on the page.** They go through every step, from video to call. They are clean drawings with one runner, so they are easier than a broadcast.
+**The plays on the page.** All four went through every step, from video to call. The staged ones are clean drawings with one runner, so they are easier than a broadcast.
 
-| Play | The call | Nearest shoe and the sideline | Distance left for the ball | Typical ball error | Typical joint error |
-|---|---|---|---|---|---|
-| Reach close to the pylon | Touchdown | Inside by 24 cm (16 cm to 31 cm) | Pylon, 10 cm (0 cm to 13 cm) | 1.7 cm | 6.0 cm |
-| Reach well inside the pylon | Touchdown | Inside by 69 cm (62 cm to 78 cm) | Pylon, 20 cm (7 cm to 31 cm) | 1.9 cm | 5.1 cm |
-| Foot down near the sideline | No touchdown | Over by 27 cm (18 cm to 35 cm) | Goal line, 2.34 m (1.84 m to 2.51 m) | 1.5 cm | 5.1 cm |
+| Play | The call | Shoe to sideline, measured | Shoe to sideline, true | Ball, measured | Ball, true | Typical ball error | Typical joint error |
+|---|---|---|---|---|---|---|---|
+| Real broadcast play | Undetermined | 8 ± 18 cm inside | Not known | 2.10 ± 0.39 m to the goal line | Not known | Not known | Not known |
+| Reach close to the pylon | Touchdown | 26 ± 9 cm inside | 24 cm inside | 9 ± 9 cm to the pylon | 10 cm | 1.7 cm | 5.9 cm |
+| Reach well inside the pylon | Touchdown | 70 ± 8 cm inside | 69 cm inside | 19 ± 12 cm to the pylon | 20 cm | 2.0 cm | 5.5 cm |
+| Foot down near the sideline | No touchdown | 26 ± 9 cm over | 27 cm over | 2.18 ± 0.34 m to the goal line | 2.34 m | 1.9 cm | 5.6 cm |
 
-All three calls match the true answer. Each distance is the true one, with the range from the 63 rebuilds in brackets. The errors count what two or more cameras saw.
+Each ± reaches across all the repeated rebuilds, 64 for the real play and 63 for the others. All three staged calls match the true answer. The errors count what two or more cameras saw. Nobody measured the real play, so its true distances are not known.
 
 **Simulated dives.** The true answer is known because the dives are computer-made, so these are best cases.
 

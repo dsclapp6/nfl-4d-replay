@@ -70,17 +70,21 @@ def check(kind, open_page):
 
     page = open_page(viewport=dict(width=1280, height=800))
     wait(page, READY)
-    for clip in (0, 1, 2):
+    for clip in (0, 1, 2, 3):
         before = page.evaluate("video.src")
         page.click(f"#clips li:nth-child({clip + 1}) button")
         wait(page, f"video.src !== '{before}' && video.readyState > 1 && !video.paused")
-        for camera in (0, 1, 2):
+        for camera in range(page.evaluate("document.querySelectorAll('[data-camera]').length")):
             before = page.evaluate("video.src")
             page.click(f"[data-camera='{camera}']")
             wait(page, f"video.src !== '{before}' && video.readyState > 1 && !!document.querySelector('[data-camera=\\'{camera}\\'][aria-pressed=true]') && document.getElementById('wait').hidden")
             page.evaluate(TO_THE_END)
             wait(page, "played", 40)
+        page.evaluate("video.pause(); video.currentTime = 0")
+        time.sleep(.5)
+        expect("  the call waits for the moment that decides it", page.evaluate("ruler.hidden") or page.evaluate("mark.hidden"))
         page.click("#moment")
+        wait(page, "!mark.hidden && video.paused && !video.seeking")
         expect(f"play {clip + 1}, all cameras to the end, then: {wait(page, MEASURED)}", page.evaluate("video.paused"))
         expect("  the timeline names that moment where the bar stands", page.evaluate("(() => { const m = mark.getBoundingClientRect(), b = document.querySelector('input[type=range]').getBoundingClientRect(); return Math.abs(m.x + m.width / 2 - b.x - 8 - (b.width - 16) * video.currentTime / video.duration) < 3; })()"))
         for view in ("broadcast", "goal", "above", "ball"):
@@ -96,8 +100,8 @@ def check(kind, open_page):
         after = page.evaluate("video.currentTime")
         page.keyboard.press("ArrowLeft")
         time.sleep(.5)
-        expect("  and elsewhere step the film one frame each way, which hides the line",
-               .02 < after - at < .05 and abs(page.evaluate("video.currentTime") - at) < .01 and page.evaluate("ruler.hidden"))
+        expect("  and elsewhere step the film one frame each way",
+               .02 < after - at < .05 and abs(page.evaluate("video.currentTime") - at) < .01)
     page.keyboard.press("Space")
     expect("space plays", not page.evaluate("video.paused"))
     page.evaluate("[...document.querySelectorAll('#clips button')].at(-1).click(); document.querySelector('[data-camera=\"0\"]').click()")
@@ -106,7 +110,7 @@ def check(kind, open_page):
     page.evaluate("[...document.querySelectorAll('#clips button')].forEach((b) => b.click())")
     page.evaluate("document.querySelector('#clips button').click()")
     time.sleep(3)
-    expect("picking every play at once ends on the last one", page.evaluate("document.querySelector('#clips button').ariaPressed === 'true' && facts.textContent.includes('Touchdown') && wait.hidden"))
+    expect("picking every play at once ends on the last one", page.evaluate("document.querySelector('#clips button').ariaPressed === 'true' && facts.textContent.includes('Undetermined') && wait.hidden"))
     if kind == "chromium":
         page.evaluate("demo.scrollIntoView(); if (video.paused) video.play()")
         fps = page.evaluate(SPEED)

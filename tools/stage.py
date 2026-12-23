@@ -5,7 +5,7 @@
     python tools/stage.py --film          only the filming
     python tools/stage.py --solve         only the rebuilding, of clips already filmed
 
-The broadcast footage of the real dive cannot be republished, so the website shows staged plays. The motion is the one
+Nobody knows the true distances in the real dive, so the website also shows staged plays, where they are known. The motion is the one
 measured in the real dive (data/real-dive.json), tidied up: bones keep their length, a planted foot stays where it is,
 the ball stays in the hand and the runner comes to rest. Each play puts it somewhere else on the field, and three pretend
 cameras film it: one live, two in slow motion. The rebuild gets what it would get from real footage, which is the clips

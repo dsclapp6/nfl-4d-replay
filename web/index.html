@@ -25,8 +25,8 @@
     <ul class="clips" id="clips"></ul>
     <div class="pair">
       <div>
-        <p class="cap">Footage</p>
-        <div class="stage"><video id="video" aria-label="The footage"></video><p class="wait" id="wait" role="status">Loading</p></div>
+        <p class="cap">Footage <span id="source"></span></p>
+        <div class="stage"><video id="video" aria-label="The footage"></video><p class="tag" id="tag" hidden></p><p class="wait" id="wait" role="status">Loading</p></div>
         <div class="tabs" id="cameras" role="group" aria-label="Which camera's footage"></div>
       </div>
       <div>
@@ -45,7 +45,7 @@
     <div class="controls" id="controls"></div>
     <p class="why" id="why" aria-live="polite"></p>
     <dl class="facts" id="facts"></dl>
-    <p class="note">The footage is computer-drawn, because broadcast clips can't be republished here. It shows the motion of a real dive, measured from a broadcast, so the true distances are known. The program saw only the three clips and a few marks on the field and ball. Its results were worked out in advance.</p>
+    <p class="note">The first play is real. I can't republish its broadcast, so the left side shows what the program took from each camera: the field lines, the joints and the ball. The other three are staged with the runner's measured motion from that play. The program saw only the finished clips and a few marks on the field and ball. All results were worked out in advance.</p>
   </section>
   <section id="built" class="wrap">
     <h2>How it's built</h2>
@@ -54,7 +54,7 @@
       <li><img src="pictures/joints.webp" width="800" height="500" loading="lazy" alt="The runner with a dot on each joint found, and a box around the ball."><h3>Find the runner and the ball</h3><p>Two ready-made neural networks, YOLOX and RTMPose, find the runner and 26 joints. My own tracker follows the ball.</p></li>
       <li><img src="pictures/clocks.webp" width="800" height="500" loading="lazy" alt="The same instant found in all three clips."><h3>Line up the clocks</h3><p>Replays run in slow motion at an unknown speed. The program finds the timing at which every camera's line of sight meets at the ball and the joints.</p></li>
       <li><img src="pictures/rebuild.webp" width="800" height="500" loading="lazy" alt="The solved play in 3D with the measured path of the ball."><h3>Rebuild the play</h3><p>One solver finds the path of the ball and every joint that fits all the cameras, with bones that keep their length and feet that stay above the ground.</p></li>
-      <li><img src="pictures/call.webp" width="800" height="500" loading="lazy" alt="The nearest step seen from beyond the sideline, with one dot for the shoe's edge in each repeated rebuild."><h3>Check the call</h3><p>The rebuild is repeated 63 times, with a camera left out or every measurement disturbed. At least 60 have to agree, or the answer is "undetermined".</p></li>
+      <li><img src="pictures/call.webp" width="800" height="500" loading="lazy" alt="The nearest step seen from beyond the sideline, with one dot for the shoe's edge in each repeated rebuild."><h3>Check the call</h3><p>The rebuild is repeated more than 60 times, with a camera left out or every measurement disturbed. At least 95% have to agree, or the answer is "undetermined".</p></li>
     </ol>
     <p>The camera, clock, 3D and call code is my own, written in Python with NumPy, SciPy and OpenCV. The page is plain JavaScript and draws with three.js. The player and helmet models are ready-made and credited below.</p>
   </section>
@@ -68,14 +68,15 @@
   </section>
   <section id="results" class="wrap">
     <h2>How well it works</h2>
-    <div class="scroll"><table><thead><tr><th scope="col">Play</th><th scope="col">The call</th><th scope="col">Nearest shoe and the sideline</th><th scope="col">Distance left for the ball</th><th scope="col">Typical ball error</th><th scope="col">Typical joint error</th></tr></thead><tbody>
-      <tr><td>Reach close to the pylon</td><td>Touchdown</td><td>Inside by 24 cm (16 cm to 31 cm)</td><td>Pylon, 10 cm (0 cm to 13 cm)</td><td>1.7 cm</td><td>6.0 cm</td></tr>
-      <tr><td>Reach well inside the pylon</td><td>Touchdown</td><td>Inside by 69 cm (62 cm to 78 cm)</td><td>Pylon, 20 cm (7 cm to 31 cm)</td><td>1.9 cm</td><td>5.1 cm</td></tr>
-      <tr><td>Foot down near the sideline</td><td>No touchdown</td><td>Over by 27 cm (18 cm to 35 cm)</td><td>Goal line, 2.34 m (1.84 m to 2.51 m)</td><td>1.5 cm</td><td>5.1 cm</td></tr>
+    <div class="scroll"><table><thead><tr><th rowspan="2" scope="col">Play</th><th rowspan="2" scope="col">The call</th><th colspan="2" scope="colgroup">Nearest shoe to the sideline</th><th colspan="2" scope="colgroup">Distance left for the ball</th><th colspan="2" scope="colgroup">Typical error</th></tr><tr><th scope="col">Measured</th><th scope="col">True</th><th scope="col">Measured</th><th scope="col">True</th><th scope="col">Ball</th><th scope="col">Joints</th></tr></thead><tbody>
+      <tr><td>Real broadcast play</td><td>Undetermined</td><td>8 ± 18 cm inside</td><td>Not known</td><td>2.10 ± 0.39 m to the goal line</td><td>Not known</td><td>Not known</td><td>Not known</td></tr>
+      <tr><td>Reach close to the pylon</td><td>Touchdown</td><td>26 ± 9 cm inside</td><td>24 cm inside</td><td>9 ± 9 cm to the pylon</td><td>10 cm</td><td>1.7 cm</td><td>5.9 cm</td></tr>
+      <tr><td>Reach well inside the pylon</td><td>Touchdown</td><td>70 ± 8 cm inside</td><td>69 cm inside</td><td>19 ± 12 cm to the pylon</td><td>20 cm</td><td>2.0 cm</td><td>5.5 cm</td></tr>
+      <tr><td>Foot down near the sideline</td><td>No touchdown</td><td>26 ± 9 cm over</td><td>27 cm over</td><td>2.18 ± 0.34 m to the goal line</td><td>2.34 m</td><td>1.9 cm</td><td>5.6 cm</td></tr>
     </tbody></table></div>
     <ul class="plain">
-      <li>All three calls match the true answer. Each distance is the true one, with the range from the 63 rebuilds in brackets. The errors count what two or more cameras saw. These plays are clean drawings with one runner, so they are easier than a broadcast.</li>
-      <li>It has rebuilt one real broadcast play. That one came out "undetermined": 58 of 64 rebuilds had the nearest step inside the line, and a call needs 61. Nobody surveyed the play, so its true answer is unknown.</li>
+      <li>All three staged calls match the true answer. Each ± reaches across all the repeated rebuilds. The errors count what two or more cameras saw. The staged plays are clean drawings with one runner, so they are easier than a broadcast.</li>
+      <li>It has rebuilt one real broadcast play, and the answer was "undetermined": 58 of 64 rebuilds had the nearest shoe inside the line, and a call needs 61. The officials ruled it a touchdown. In that replay the uniforms are made up, and people standing along the sideline are left out.</li>
       <li>It works only at a corner of the end zone, where the pylon and the lines give the camera away, and it needs at least two angles. A person still marks the field and the ball.</li>
       <li>It judges the ball, the steps and the first touch out of bounds. It does not judge whether the ball was held firmly, or any foul.</li>
       <li>Body parts that fewer than two cameras saw are partly a guess, and turn gray. The way the ball points, the fingers and the pylon's fall are drawn, not measured.</li>
@@ -84,7 +85,7 @@
 </main>
 <footer><div class="wrap">
   <nav><a href="https://darioushclapp.com">darioushclapp.com</a><a href="https://github.com/dsclapp6/nfl-4d-replay">Code on GitHub</a><a href="licenses.txt">Licenses</a></nav>
-  <p>Footage: drawn for this project. Player model: MakeHuman, CC0. "Football helmet" by Poly by Google, CC BY 3.0, recolored and resized.</p>
+  <p>Footage: drawn for this project. No broadcast picture is used. Player model: MakeHuman, CC0. "Football helmet" by Poly by Google, CC BY 3.0, recolored and resized.</p>
   <p>A personal project, not affiliated with or endorsed by the NFL, its teams or any broadcaster.</p>
 </div></footer>
 </body>

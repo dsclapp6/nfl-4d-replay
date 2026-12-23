@@ -150,40 +150,21 @@ export function buildLight(small, side) {
   return light;
 }
 
-// Shirts in the crowd, as red, green and blue.
-const SHIRTS = [[0.8, 0.8, 0.78], [0.75, 0.76, 0.78], [0.12, 0.2, 0.45], [0.3, 0.36, 0.5], [0.45, 0.13, 0.1], [0.35, 0.33, 0.3], [0.12, 0.12, 0.13], [0.55, 0.42, 0.33]];
-
-/** Plain stands on all four sides, with a crowd of dots. Scenery only: not a real stadium. */
-export function buildStands(side, small) {
-  const WALL = 1.4, TIERS = [[2, WALL, 24, 13], [26, 17, 50, 34]];           // from the front of the stand: near, low, far, high
-  const outline = [[0, 0], [0, WALL], ...TIERS.flatMap(([a, b, c, d]) => [[a, b], [c, d]]), [54, 34], [54, 0]].map(([x, y]) => new THREE.Vector2(x, y));
-  const concrete = new THREE.MeshStandardMaterial({ color: '#5d6268', roughness: 1 }), padding = new THREE.MeshStandardMaterial({ color: '#5b7fa8', roughness: 0.9 });
-  const stands = new THREE.Group(), at = [], color = [], END = 9.144 + 9, LONG = 91.44 + 2 * END, WIDE = WIDTH + 2 * 11;
-  let seed = 5;
-  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (const [turn, length, away] of [[0, WIDE, LONG / 2], [Math.PI / 2, LONG, WIDE / 2], [Math.PI, WIDE, LONG / 2], [-Math.PI / 2, LONG, WIDE / 2]]) {
-    const one = new THREE.Group(), depth = length + 100;        // long enough to run into its neighbors at the corners
-    const body = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(outline), { depth, bevelEnabled: false }), concrete);
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.2, WALL, depth), padding);
-    body.position.set(away, 0, -depth / 2); wall.position.set(away - 0.1, WALL / 2, 0);
-    one.add(body, wall);
-    one.rotation.y = turn; one.updateMatrixWorld(true);
-    stands.add(one);
-    for (let i = 0; i < (small ? 8000 : 22000); i++) {
-      const [a, b, c, d] = TIERS[random() < 0.5 ? 0 : 1], row = Math.floor(random() * 28) / 28;
-      const p = new THREE.Vector3(away + a + row * (c - a), b + row * (d - b) + 0.55, (random() - 0.5) * (length + 2 * (a + row * (c - a)))).applyMatrix4(one.matrixWorld);
-      const shirt = SHIRTS[Math.floor(random() * SHIRTS.length)], shade = 0.4 + 0.5 * random();
-      at.push(p.x, p.y, p.z); color.push(...shirt.map((x) => x * shade));
-    }
+/** A low, dark bank on all four sides, soft along its top as if out of focus. Scenery only: not a real stadium. */
+export function buildStands(side) {
+  const HIGH = 9, AWAY = 22, stands = new THREE.Group();
+  const bank = new THREE.ShaderMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, fog: false,
+    vertexShader: 'varying float up; void main() { up = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying float up;
+      void main() { gl_FragColor = vec4(mix(vec3(0.030, 0.048, 0.046), vec3(0.090, 0.130, 0.150), up), 1.0 - smoothstep(0.35, 1.0, up));
+        #include <colorspace_fragment>
+      }` });
+  const long = 91.44 + 2 * (9.144 + AWAY), wide = WIDTH + 2 * AWAY;
+  for (const [turn, length, away] of [[0, wide, long / 2], [Math.PI / 2, long, wide / 2], [Math.PI, wide, long / 2], [-Math.PI / 2, long, wide / 2]]) {
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(length, HIGH).rotateY(-Math.PI / 2).translate(away, HIGH / 2, 0), bank);
+    wall.rotation.y = turn;
+    stands.add(wall);
   }
-  const g = new THREE.BufferGeometry(), dot = document.createElement('canvas');
-  g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-  dot.width = dot.height = 64;
-  const ink = dot.getContext('2d');
-  ink.fillStyle = '#fff'; ink.ellipse(32, 60, 20, 34, 0, 0, 7); ink.fill();             // shoulders, and a head above them
-  ink.beginPath(); ink.fillStyle = '#b5937c'; ink.arc(32, 14, 10, 0, 7); ink.fill();
-  stands.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 1.05, vertexColors: true, map: new THREE.CanvasTexture(dot), alphaTest: 0.5 })));
   stands.position.set(50 * YD, 0, -side * WIDTH / 2);
   return stands;
 }

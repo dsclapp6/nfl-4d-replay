@@ -82,11 +82,14 @@ def clip(s, clock, t, F):
 
 def deciding(c):
     """The moment the call hangs on, and the distances then in meters, each as [least, most] over the rebuilds: `wide` from
-    the ball to the pylon as it reaches the end zone, or `short` from the ball to the goal line as the foot comes down."""
+    the ball to the pylon as it reaches the end zone, or `short` from the ball to the goal line as the foot comes down.
+    `shoe` names the foot when the call stays open because of where it landed."""
     e, s = c["main"], c["spread"]
     on_ball = c["verdict"] == "touchdown" or not e["step"] or (c["verdict"] == "no touchdown" and s["foot"][0] > 0)
     out = dict(t=e["ball"][0], wide=s["wide"]) if on_ball else dict(t=sum(e["step"][3:]) / 2, short=s["short"])
-    return out | dict(foot=s["foot"], yes=c["touchdown"], no=c["no_touchdown"], runs=c["runs"], need=c["need"])
+    if c["verdict"] == "undetermined" and e["step"]:
+        out["shoe"] = e["step"][1]
+    return out | dict(foot=s["foot"], inside=c["foot_inside"], doubt=c["in_doubt"], yes=c["touchdown"], no=c["no_touchdown"], runs=c["runs"], need=c["need"])
 
 
 def describe(r, c, ball_seen, seens, fps):

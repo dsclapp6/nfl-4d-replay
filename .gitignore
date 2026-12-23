@@ -12,10 +12,12 @@ footage/
 *.calib.json
 *.sync.json
 *.part
-# The staged plays are drawn, not filmed.
+# Drawn, not filmed. The real play has only measurements and line drawings of them.
 /web/plays/*
 !/web/plays/staged-*.json
+!/web/plays/real-dive.json
 !/web/clips/staged-*.mp4
+!/web/clips/real-dive-*.mp4
 
 .venv/
 __pycache__/

@@ -11,6 +11,7 @@ const COLORS = { skin: '#8a5a3c', jersey: '#1d4a94', pants: '#c9ccd0', sock: '#e
 const J3 = JOINTS.length * 3, HIP = 3 * JOINTS.indexOf('pelvis');
 const SURE = 2;                                                 // cameras that must have seen a thing for it to count as measured
 const GRIP = 0.155, HELD = 0.32;                                // m from the wrist to the middle of a held ball, and how near a measured ball counts as held
+const SOLE = 0.02;                                              // m of shoe beyond the toe joint, as in call.py
 const PYLON = [0.1016, 0.4572];                                 // m: how wide and how tall the pylon is
 const FALL = 7;                                                 // live frames the pylon takes to go down. The fall is drawn, not measured
 const clamp = THREE.MathUtils.clamp, smooth = (u) => u * u * (3 - 2 * u);
@@ -19,6 +20,7 @@ const clamp = THREE.MathUtils.clamp, smooth = (u) => u * u * (3 - 2 * u);
 const near = (b) => Math.min(1.5, Math.max(-1.4, b.x * 0.6));       // beside the goal line, a little toward the ball
 const VIEWS = {
   moment: { eye: (s, b) => [b.x / 2, 1.9, s * 4.6], aim: (s, b) => [b.x / 2, 0.45, 0], fov: 38 },
+  shoe: { eye: (s, b, toe) => [toe.x - 2.6, 0.8, toe.z * 0.4], aim: (s, b, toe) => [toe.x, 0.4, toe.z * 0.7], fov: 36 },
   through: { eye: (s, b) => [-2.6, 1.5, b.z + s * 0.5], aim: (s, b) => [0.3, 0.4, b.z / 2], fov: 38 },
   goal: { eye: (s, b) => [near(b), 0.75, s * 4.9], aim: (s, b) => [near(b), 0.5, 0], fov: 38 },
   above: { eye: (s, b) => [b.x + 0.01, 8.2, b.z], aim: (s, b) => [b.x, 0, b.z], fov: 34 },
@@ -56,9 +58,9 @@ export async function makeReplay(canvas, { small = false } = {}) {
     play = next;
     scene.add(set = new THREE.Group());
     pylon = buildPylon(play.side);
-    set.add(buildField(play.offset, play.side, small), buildLight(small, play.side), buildStands(play.side, small), pylon);
+    set.add(buildField(play.offset, play.side, small), buildLight(small, play.side), buildStands(play.side), pylon);
     people = play.people.map((p) => {
-      const n = play.n, figure = new Figure(body, helmet, { ...COLORS, ...play.colors }), path = new Float32Array(p.joints.length), guess = new Float32Array(p.seen.length);
+      const n = play.n, figure = new Figure(body, helmet, { ...COLORS, ...play.colors, ...p.colors }), path = new Float32Array(p.joints.length), guess = new Float32Array(p.seen.length);
       for (let i = 0; i < path.length; i += 3) { path[i] = p.joints[i] / 1000; path[i + 1] = p.joints[i + 2] / 1000; path[i + 2] = -p.joints[i + 1] / 1000; }
       for (let i = 0; i < guess.length; i++) {                  // averaged over a few moments, so a part fades instead of flickering
         let sum = 0, count = 0;
@@ -85,10 +87,11 @@ export async function makeReplay(canvas, { small = false } = {}) {
       plane.add(part);
     }
     ruler = null;
-    if (play.deciding) {                                        // from the ball to the goal line, or to the pylon, when the call is decided
-      const k = clamp((play.deciding.t - play.t[0]) / (play.t[1] - play.t[0]), 0, play.n - 1.001), b = moment(play.ball, Math.floor(k), k % 1), s = play.side;
-      const to = play.deciding.short ? new THREE.Vector3(0, b.y, b.z) : new THREE.Vector3(clamp(b.x, -PYLON[0], 0), clamp(b.y, 0, PYLON[1]), s > 0 ? clamp(b.z, 0, PYLON[0]) : clamp(b.z, -PYLON[0], 0));
-      const from = b.clone().add(to.clone().sub(b).setLength(Math.min(play.deciding.short ? 0.085 : 0.1, b.distanceTo(to))));
+    if (play.deciding) {                                        // from the ball to the goal line or the pylon, or from the shoe to the sideline, when the call is decided
+      const k = clamp((play.deciding.t - play.t[0]) / (play.t[1] - play.t[0]), 0, play.n - 1.001), s = play.side;
+      const toe = play.deciding.shoe && toeAt(k), b = toe ? toe.clone().setZ(toe.z + s * SOLE) : moment(play.ball, Math.floor(k), k % 1);
+      const to = toe ? b.clone().setZ(0) : play.deciding.short ? new THREE.Vector3(0, b.y, b.z) : new THREE.Vector3(clamp(b.x, -PYLON[0], 0), clamp(b.y, 0, PYLON[1]), s > 0 ? clamp(b.z, 0, PYLON[0]) : clamp(b.z, -PYLON[0], 0));
+      const from = toe ? b : b.clone().add(to.clone().sub(b).setLength(Math.min(play.deciding.short ? 0.085 : 0.1, b.distanceTo(to))));
       ruler = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, from.distanceTo(to), 8), new THREE.MeshBasicMaterial({ color: '#ffd23e', depthTest: false, transparent: true }));
       ruler.position.lerpVectors(from, to, 0.5);
       ruler.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
@@ -96,6 +99,12 @@ export async function makeReplay(canvas, { small = false } = {}) {
       set.add(ruler);
     }
     show(at = 0);
+  }
+
+  /** The toe that the call hangs on, just above the ground. */
+  function toeAt(at) {
+    const i = Math.floor(at), start = J3 * i + 3 * JOINTS.indexOf(play.deciding.shoe), path = people[0].path, toe = new THREE.Vector3().fromArray(path, start).lerp(new THREE.Vector3().fromArray(path, start + J3), at - i);
+    return toe.setY(0.02);
   }
 
   const between = (a, k, f, i) => a[k][i] * (1 - f) + a[k + 1][i] * f;
@@ -140,9 +149,9 @@ export async function makeReplay(canvas, { small = false } = {}) {
       const c = play.clips[footage], i = clamp(at - c.first, 0, c.eye.length - 1), k = Math.min(Math.floor(i), c.eye.length - 2), f = i - k;
       return [moment(c.eye, k, f), moment(c.aim, k, f), c.fov[k] * (1 - f) + c.fov[k + 1] * f];
     }
-    const v = VIEWS[view === 'moment' && !play.deciding?.short ? 'through' : view], b = moment(play.ball, Math.min(Math.floor(at), play.n - 2), at - Math.min(Math.floor(at), play.n - 2));
-    const wide = clamp(1.5 / camera.aspect, 1, 1.6), aim = new THREE.Vector3(...v.aim(play.side, b));
-    return [new THREE.Vector3(...v.eye(play.side, b)).sub(aim).multiplyScalar(wide).add(aim), aim, v.fov];
+    const v = VIEWS[view !== 'moment' ? view : play.deciding?.shoe ? 'shoe' : play.deciding?.short ? 'moment' : 'through'], b = moment(play.ball, Math.min(Math.floor(at), play.n - 2), at - Math.min(Math.floor(at), play.n - 2));
+    const wide = clamp(1.5 / camera.aspect, 1, 1.6), toe = v === VIEWS.shoe && toeAt(Math.min(at, play.n - 1.001)), aim = new THREE.Vector3(...v.aim(play.side, b, toe));
+    return [new THREE.Vector3(...v.eye(play.side, b, toe)).sub(aim).multiplyScalar(wide).add(aim), aim, v.fov];
   }
 
   function look(name, seconds = 0.9) {

@@ -179,6 +179,14 @@ Knowing the true answer paid off three times. In the first clips of the close pl
 
 The third was in the call. The page said how far the ball was from the goal line when the foot landed, and the true distance fell outside the range it gave. The program was timing the landing from when the shoe stood completely still, a frame and a half after it came down. It now reports the whole span, from when the shoe comes down low to when it is still. The range is wider, and the truth is inside it.
 
+### Bringing the real play back
+
+A second tester pointed out that the accuracy was circular: every play on the page was a drawing, measured against its own drawing. The real dive had only a sentence in the results. It is now the first play on the page, with its real answer, "undetermined".
+
+I still can't publish a frame of the broadcast. But what the program took from each camera is mine: where it placed the field lines, which joints it used and where it saw the ball. Those are now drawn on plain green, one film per camera, in place of the footage. Where few joints are drawn, the program had few to go on.
+
+The other changes came from the same test. The crowd was thousands of colored dots, which looked like static, so it became a plain dark bank and the staged plays were filmed and solved again. The jersey and pants met in a zigzag along the triangles of the body model, which looked like one cutting through the other. They now end along a straight line. And the results table showed the true distance beside a range while the demo showed the measured one, so the two never seemed to agree. The table now has a column for each.
+
 ### Was it a touchdown? (still open)
 
 Half of the question has an answer. The ball reached the pylon before anything touched down out of bounds in every rebuild, by about a tenth of a second. The free hand was still in the air.
