@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from replay4d import calib, call, corner, export, geom, outline, people, place, video      # noqa: E402
+from replay4d import calib, call, corner, export, geom, oneway, outline, people, place, video      # noqa: E402
 from replay4d.body import STEP                                                              # noqa: E402
 from tools.film import film                                                                 # noqa: E402
 
@@ -27,7 +27,7 @@ YELLOW, WHITE, LINES = (255, 210, 62), (245, 245, 245), (111, 195, 242)
 def describe(r, folder, o, play):
     """The play for the replay: the fitted ball and its tilt, the older path where the outline was not fitted."""
     F, t, d = calib.world_flip(r["shots"][0].mirror), r["t"], video.read_arrays(folder / "bodies.npz")
-    last = max(r["timing"][s.name].live(o["frame"][o["shot"] == i]).max(initial=0) for i, s in enumerate(r["shots"]))
+    last = float(o["until"]) if "until" in o else max(r["timing"][s.name].live(o["frame"][o["shot"] == i]).max(initial=0) for i, s in enumerate(r["shots"]))
     fitted = (t >= o["t"][1]) & (t <= last)                                    # up to the last picture that shows any of the ball's edge
     into = np.clip((t - o["t"][1]) / 4, 0, 1)[:, None]                       # two live frames to go from one path to the other
     at = lambda v: np.stack([np.interp(t, o["t"], x) for x in v.T], 1)
@@ -35,7 +35,7 @@ def describe(r, folder, o, play):
     a = outline.axis(at(o["tilt"]))
     out = export.describe(r, video.read_json(folder / "call.json"), d["ball_seen"], [d[f"seen{i}"] for i in range(len(r["Xs"]))], 30, [int(i) for i in play.get("looks", {})])
     out.update(ball=(ball @ F).tolist(), ballAxis=(a @ F).tolist(), ballSeen=np.where(fitted, 2, np.minimum(d["ball_seen"], 1)).tolist(),
-               pylonDown=play.get("pylon_down"), deciding=None, pylon=play.get("pylon"), field=play.get("field"), sure=play.get("sure", 2))
+               pylonDown=play.get("pylon_down"), deciding=None, pylon=play.get("pylon"), field=play.get("field"), sure=play.get("sure", 2), colors=play.get("colors", {}))
     V = np.stack([np.interp(t, o["t"], o["spread"][:, i, j]) + (i == j) * outline.LINE_OFF ** 2 for i, j in ((0, 0), (0, 1), (1, 1))], 1) * 1.645 ** 2 * [F[0, 0] ** 2, F[0, 0] * F[1, 1], F[1, 1] ** 2]
     out["ballRange"] = np.round(V, 5).tolist()                                  # the same 9 times out of 10 as the distances in words
     for p in out["people"]:
@@ -77,12 +77,13 @@ def caption(img, words, sub=""):
     return np.asarray(p)
 
 
-def distance(goal, side):
+def distance(goal, side, foot=None):
     """The ball's place in words, as the range that holds it 9 times out of 10. goal, side: draws in m."""
     def words(v, before, after, line):
         lo, hi = np.round(100 * np.percentile(v, [5, 95])).astype(int)
         return f"{lo} to {hi} cm {before} {line}" if lo > 0 else f"{-hi} to {-lo} cm {after} {line}" if hi < 0 else f"within {max(-lo, hi)} cm of {line}"
-    return "Ball: " + words(goal, "before", "over", "the goal line") + ", " + words(side, "inside", "over", "the sideline")
+    near = words(goal, "before", "over", "the goal line") + ", " if np.median(goal) < 3 else ""
+    return "Ball: " + near + words(side, "inside", "over", "the sideline") + ("" if foot is None else ". Foot: " + words(foot, "inside", "over", "it"))
 
 
 def flight(P, size, targets):
@@ -125,7 +126,9 @@ def main(path, *only):
     t, F, box = r["t"], calib.world_flip(r["shots"][0].mirror), place.pylon(play)
     flip = np.diag([*np.diag(F), 1.0]) if np.allclose(F, np.diag(np.diag(F))) else None
     assert flip is not None
-    cross = call.first(t[fitted], (ball[:, 0] - outline.reach(a, [1, 0, 0]))[fitted])      # the ball's front reaches the goal line
+    step = play.get("step")
+    foot = oneway.footing(step, video.read_arrays(folder / "bodies.npz")) if step else None
+    cross = np.mean(step["planted"]) if step else call.first(t[fitted], (ball[:, 0] - outline.reach(a, [1, 0, 0]))[fitted])      # the ball's front reaches the goal line
     (folder / "lineup").mkdir(exist_ok=True)
     at = lambda v, x: (lambda k: (1 - k % 1) * v[int(k)] + (k % 1) * v[min(int(k) + 1, len(v) - 1)])(np.clip((x - t[0]) / STEP, 0, len(t) - 1.001))
     for s in r["shots"]:
@@ -174,7 +177,7 @@ def main(path, *only):
             out.send(caption(img, "Our 3D play").tobytes())
         for x, img in zip(moment, ours[len(use):]):
             goal, side = outline.ranges(o, [x])
-            out.send(caption(img, "Our 3D play, free camera", distance(goal[0], side[0])).tobytes())
+            out.send(caption(img, "Our 3D play, free camera", distance(goal[0], side[0], foot if step and x >= step["planted"][0] else None)).tobytes())
         out.close()
         print(f"{name}: {len(use)} pictures of the play", flush=True)
 

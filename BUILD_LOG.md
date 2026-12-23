@@ -227,6 +227,16 @@ When the arm hits the pylon, the front of the ball is somewhere between 22 cm pa
 
 I also hid a third of the ball marks at a time and predicted them from the rest. Half of the predictions were within 0.5 cm in the picture, and 9 out of 10 within 3.8 cm. The worst came at the ends of the clip.
 
+### A one-handed catch at the sideline
+
+Three shots show this catch, two from the press box and one from behind the end zone. Seen from the ball, those two spots are 79 degrees apart, so this time the cameras really do fix the distance.
+
+The press box view shows both painted rings on the ball, which gives its tilt in every picture. From behind the end zone the ball is a dark smudge about 10 pixels wide, but that is enough to place it. As a check I hid that view and let the catching hand stand in for it. The ball moved by 13 cm at most.
+
+At first the ball sat a quarter of a meter off in the end zone view. My program put it between both hands, and this receiver used one. The play now says which hand has it.
+
+The foot that comes down with the ball lands 55 to 82 cm inside the sideline, so the catch is in bounds. It wasn't a close call. The clip is from a broadcast I may not share, so it isn't published.
+
 ### A ball nobody holds
 
 My test catches were wrong in a telling way. When a ball popped out of the hands, the estimate lost it by meters, because it treated a flying ball like one stuck in a pile. Now a loose ball away from everybody only falls. In simulated catches with made-up errors, the hidden ball is off by about 3 cm in half of the frames, against 10 cm for a straight line between sightings. The stated 90% range holds the truth 87% of the time overall, but only 77% while the ball is in the air. Those are simulations and say nothing about real film.

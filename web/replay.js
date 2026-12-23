@@ -36,7 +36,7 @@ export async function makeReplay(canvas, { small = false } = {}) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.95;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.05, 1200);
-  scene.fog = new THREE.Fog('#a9bccb', 60, 520);
+  scene.fog = new THREE.Fog('#a9bccb', 120, 700);
   scene.environment = shine(renderer);
   scene.environmentIntensity = 0.45;
 
@@ -61,7 +61,7 @@ export async function makeReplay(canvas, { small = false } = {}) {
     play = next;
     sure = play.sure ?? 2;
     scene.add(set = new THREE.Group());
-    pylon = buildPylon(play.side, play.pylon);
+    pylon = buildPylon(play.side, play.pylon ?? undefined);
     set.add(buildField(play.offset, play.side, small, play.field), buildLight(small, play.side, play.field?.cloudy), buildStands(play.side), pylon);
     people = play.people.map((p) => {
       const n = play.n, figure = new Figure(body, helmet, { ...COLORS, ...play.colors, ...p.colors }, p.number), path = new Float32Array(p.joints.length), guess = new Float32Array(p.seen.length);

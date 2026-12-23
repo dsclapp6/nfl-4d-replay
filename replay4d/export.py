@@ -19,7 +19,7 @@ from replay4d.people import J
 
 PLAYS = Path(__file__).resolve().parent.parent / "web" / "plays"
 PARTS = {"toe": "foot", "heel": "foot", "wrist": "hand", "elbow": "elbow", "knee": "knee", "hip": "hip", "shoulder": "shoulder", "head": "head"}
-TITLES = {"touchdown": "Touchdown", "no touchdown": "No touchdown", "undetermined": "Undetermined"}
+TITLES = {"touchdown": "Touchdown", "no touchdown": "No touchdown", "undetermined": "Undetermined", "in bounds": "In bounds", "out of bounds": "Out of bounds"}
 
 
 def part(joint):

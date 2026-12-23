@@ -325,7 +325,7 @@ def carrier_rows(s, d):
 def others(shots, timing, data, taken, t, named=()):
     """Link the remaining tracks between cameras by where their feet are. Returns [{shot: row indices}],
     only people that two cameras agree on. named: [{shot: person id}] linked by hand, which come first."""
-    named = [{s.name: np.flatnonzero(data[s.name]["person"] == who[s.name]) for s in shots if s.name in who} for who in named]
+    named = [{s.name: np.flatnonzero(np.isin(data[s.name]["person"], who[s.name])) for s in shots if s.name in who} for who in named]
     taken = {s.name: {**taken[s.name], **{("named", i): i for g in named for i in g.get(s.name, ())}} for s in shots}
     feet = [J[n] for n in ("ankle_l", "ankle_r", "heel_l", "heel_r")]
     tracks = []
@@ -427,7 +427,7 @@ def summary(name, shots, views, timing, t, X):
 
 
 def build(path, finder=None):
-    """play.json may add "players": [{shot: person id}], people linked between cameras by hand, and "clocks": "fixed" when
+    """play.json may add "players": [{shot: person id}], people linked between cameras by hand (a list of ids where the search lost and found somebody), and "clocks": "fixed" when
     outline.py has already timed the shots on the ball, and "contacts", see held().
     Where the ball is not followed in every shot: "carrier": {shot: person id} and "span": [first, last live frame]."""
     shots, play = sync.load(path), video.read_play(path)
@@ -438,7 +438,7 @@ def build(path, finder=None):
     t = np.arange(np.floor(min(a for a, _ in live)) - LEAD, np.ceil(max(b for _, b in live)) + TAIL, STEP)
     data = load_people(shots)
     who = play.get("carrier")
-    taken = {s.name: carrier_rows(s, data[s.name]) if who is None else dict(enumerate(np.flatnonzero(data[s.name]["person"] == who[s.name]))) for s in shots}
+    taken = {s.name: carrier_rows(s, data[s.name]) if who is None else dict(enumerate(np.flatnonzero(np.isin(data[s.name]["person"], who[s.name])))) for s in shots}
     ball = Views(shots, {s.name: (s.frames, s.uv[:, None], np.ones((len(s.frames), 1))) for s in shots})
     first = as_views(shots, data, {k: list(v.values()) for k, v in taken.items()})
     touches = play.get("contacts", [])
