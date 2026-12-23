@@ -1,4 +1,4 @@
-# Footage is not ours to share: no clips, frames, crops or anything rendered from them.
+# Footage usually belongs to somebody else: no clips, frames, crops or anything rendered from them.
 footage/
 *.mp4
 *.mov
@@ -12,12 +12,10 @@ footage/
 *.calib.json
 *.sync.json
 *.part
-# Drawn, not filmed. The real play has only measurements and line drawings of them.
+# The one play whose footage may be shared (CC BY, see CREDITS.md), trimmed, and its 3D replay.
 /web/plays/*
-!/web/plays/staged-*.json
-!/web/plays/real-dive.json
-!/web/clips/staged-*.mp4
-!/web/clips/real-dive-*.mp4
+!/web/plays/pylon-dive.json
+!/web/clips/pylon-dive-*.mp4
 
 .venv/
 __pycache__/

@@ -1,10 +1,14 @@
 # Credits and licenses
 
-Everything listed here may be used and redistributed with this MIT-licensed project. No team, league or broadcaster branding is included.
+Everything listed here may be used and redistributed with this MIT-licensed project. The footage keeps its own license.
+
+## Footage in `web/clips/`, and what is made from it
+
+["MAC Football Play of the Week: Devin Salisbury Stretches for Touchdown"](https://www.youtube.com/watch?v=xRqY7gsTHyo) by Stevenson University Athletics, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Two short pieces of it, cropped, compressed again and without sound. The same license covers `web/plays/pylon-dive.json`, the pictures in `web/pictures/` and `docs/wipe.webp`, which show the footage or were measured from it. The schools shown have no connection to this project.
 
 ## 3D models in `web/assets/`
 
-The models are only the look. Positions and poses come from the measurements. The staged footage in `web/clips/` and the pictures in `web/pictures/` and `docs/` show the same models. The field and the stands are drawn by this project's own code.
+The models are only the look. Positions and poses come from the measurements. The pictures in `web/pictures/` and `docs/` show the same models. The field and the stands are drawn by this project's own code.
 
 | File | What it is | Source and author | License | Changed |
 |---|---|---|---|---|
@@ -15,7 +19,7 @@ The models are only the look. Positions and poses come from the measurements. Th
 
 [three.js](https://threejs.org) r187, © three.js authors, [MIT](web/vendor/three.LICENSE). Only import paths were changed, and `tools/slim_vendor.py` removed comments and indentation from three of the files.
 
-The typeface is [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), by its project authors, under the SIL Open Font License 1.1, cut down to Latin letters. [web/licenses.txt](web/licenses.txt) has the full license texts.
+The typeface is [Mona Sans](https://github.com/github/mona-sans), by its project authors, under the SIL Open Font License 1.1, in the Latin part that Google Fonts serves. [web/licenses.txt](web/licenses.txt) has the full license texts.
 
 ## Networks, downloaded by `python -m replay4d.get_models`
 

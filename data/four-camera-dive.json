@@ -1,0 +1,22 @@
+{
+ "verdict": "undetermined",
+ "runs": 64,
+ "need": 61,
+ "touchdown": 28,
+ "no_touchdown": 3,
+ "foot_inside": 61,
+ "in_doubt": 36,
+ "ball_before_out": 64,
+ "foot": [
+  -0.038,
+  0.261
+ ],
+ "margin": [
+  2.681,
+  4.016
+ ],
+ "short": [
+  1.544,
+  2.703
+ ]
+}

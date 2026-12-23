@@ -1,175 +1,162 @@
-// The demo: a film on the left, the 3D replay on the right, both showing the same instant.
-// ?play=<name> opens a play of your own, rebuilt with python -m replay4d.build.
+// The page: the real clip and the 3D replay on top of each other, wiped with a handle. Dragging the replay lets go of the camera.
 import { makePlayer } from './player.js';
 import { makeReplay } from './replay.js';
+import { trace } from './trace.js';
 
-const own = new URLSearchParams(location.search).get('play'), FIRST = 3;                              // the slow-motion camera a play opens with, or its last one
-const PLAYS = own && /^[a-z0-9-]+$/.test(own) ? [[own, own]] : [['real-dive', 'Real broadcast play'], ['staged-close', 'Reach close to the pylon'], ['staged-inbounds', 'Reach well inside the pylon'], ['staged-stepped-out', 'Foot down near the sideline']];
-const CALLS = { touchdown: 'Touchdown', 'no touchdown': 'No touchdown', undetermined: 'Undetermined' };
-const WHY = {
-  touchdown: 'Here the ball gets there with every step before it inside the sideline.',
-  'no touchdown': 'Here a shoe comes down on the sideline while the ball is still short, and that ends the play.',
-};
-// What the left picture is, in a tag on it and a sentence beside it.
-const SOURCE = {
-  real: ['Line drawing of a real broadcast', 'Only what the program measured. <a href="https://www.atlantafalcons.com/video/can-t-miss-play-julio-s-diving-touchdown-19842623">Watch the broadcast clip</a>'],
-  staged: ['Computer-drawn footage', 'Staged, so the true distances are known and the answer can be checked.'],
-};
-const $ = (id) => document.getElementById(id), press = (group, on) => group.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', on(b, i)));
-const plays = new Map(), stage = $('replay').parentElement;
-let play, id, camera = FIRST, replay, player, held = null, asked = 0, coming = null;   // coming: the pick that is still loading
+const $ = (id) => document.getElementById(id), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const stage = $('stage'), video = $('video'), real = $('real'), g = real.getContext('2d'), canvas = $('replay'), handle = $('handle');
+const NAME = new URLSearchParams(location.search).get('play')?.replace(/[^a-z0-9-]/g, '') || 'pylon-dive';
+const WIDEST = 11;                                               // m: a shot that shows more than this is enlarged around the runner
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let play, replay, clip, camera = 0, wipe = still ? 0.5 : 0.92, sweep = !still;
+let frame = 0, since = 0, drawn = '', views = [];
 
-/* ---- one clock for both sides: film frames to live frames, along a line that may bend ---- */
-function along(v, x, y) {
-  let i = 0;
-  while (i < x.length - 2 && v > x[i + 1]) i++;
-  return y[i] + (v - x[i]) * (y[i + 1] - y[i]) / (x[i + 1] - x[i]);
-}
-const liveOf = (frame) => along(frame, ...play.clips[camera].clock);
-const frameOf = (live) => along(live, ...[...play.clips[camera].clock].reverse());
-const secondsOf = (live) => (Math.round(frameOf(live)) + 0.5) / fps();
-const fps = () => play.clips[camera].fps;
-/** Did this camera film the deciding moment? A replay can start after it. */
-function filmed(i) {
-  const c = play.clips[i], at = (play.deciding.t - play.t[0]) / (play.t[1] - play.t[0]);
-  return at >= c.first && at <= c.first + c.eye.length - 1;
-}
-// A paused film shows a whole frame; a running one glides between two.
-const now = () => liveOf($('video').paused ? Math.floor(player.time * fps() + 0.01) : player.time * fps());
+const cm = (m) => Math.round(Math.abs(m) * 100);
+/** A range in words. lo, hi: m before the line; below 0 it is past it. */
+const words = ([lo, hi], before, after) => lo >= 0 ? `${cm(lo)} to ${cm(hi)} cm ${before}` : hi <= 0 ? `${cm(hi)} to ${cm(lo)} cm ${after}` : `${cm(hi)} cm ${before} to ${cm(lo)} cm ${after}`;
+const sampleAt = (live) => (live - play.t[0]) / (play.t[1] - play.t[0]);
 
-/* ---- distances in words ---- */
-const size = (m) => (Math.abs(m) < 0.995 ? `${Math.round(100 * Math.abs(m))} cm` : `${Math.abs(m).toFixed(2)} m`);
-const about = ([a, b]) => {                             // the middle of all the rebuilds, and how far they reach either way
-  const m = Math.abs(a + b) / 2, off = (b - a) / 2;
-  return m < 0.995 ? `${Math.round(100 * m)} ± ${Math.ceil(100 * off)} cm` : `${m.toFixed(2)} ± ${off.toFixed(2)} m`;
-};
-function facts() {
-  const d = play.deciding, t = play.truth, real = id === 'real-dive';              // the truth is known only for the staged plays
-  const rows = [['The call', CALLS[play.verdict], t ? `True answer: ${CALLS[t.verdict].toLowerCase()}` : real && 'The officials ruled it a touchdown']];
-  let why = WHY[play.verdict] ?? 'Here the repeated rebuilds do not agree.';
-  $('moment').disabled = !d;
-  if (d) {
-    const over = (m) => (m > 0 ? 'inside' : 'over'), agree = { touchdown: d.yes, 'no touchdown': d.no }[play.verdict] ?? Math.max(d.yes, d.no);
-    if (d.foot) rows.push(['Nearest shoe to the sideline', `${about(d.foot)} ${over(d.foot[0] + d.foot[1])}`, t ? `True distance: ${size(t.foot)} ${over(t.foot)}` : real && 'Nobody measured the true distance']);
-    rows.push(d.short ? ['Ball to goal line, as the shoe lands', about(d.short), t && `True distance: ${size(t.short)}`]
-      : ['Ball to pylon, at the goal line', about(d.wide), t && `True distance: ${size(t.wide)}`]);
-    rows.push([d.shoe ? 'Rebuilds with that shoe inside' : 'Repeated rebuilds that agree', `${d.shoe ? d.inside : agree} of ${d.runs}`, `A call needs ${d.need}. ± spans them all`]);
-    if (d.shoe) why = `Here ${d.inside} of ${d.runs} rebuilds put the nearest shoe inside the sideline, and a call needs ${d.need}.${d.doubt ? ` In ${d.doubt}, a foot near the line was also out of sight long enough to have touched down.` : ''}`;
-    $('ruler').textContent = `${CALLS[play.verdict]}, ${d.shoe ? `shoe ${about(d.foot)} ${over(d.foot[0] + d.foot[1])}` : d.short ? `${about(d.short)} to the goal line` : `${about(d.wide)} to the pylon`}`;
-  }
-  $('why').innerHTML = `<b>The rule:</b> it is a touchdown if the ball reaches the goal line, between the pylons, before the runner touches out of bounds. ${why}`;
-  const source = SOURCE[real ? 'real' : id.startsWith('staged-') ? 'staged' : ''];
-  $('tag').hidden = !source;
-  [$('tag').textContent, $('source').innerHTML] = source ?? ['', ''];
-  $('facts').innerHTML = rows.map(([a, b, c]) => `<div><dt>${a}</dt><dd>${b}<span>${c ?? ''}</span></dd></div>`).join('');
-}
-
-/* ---- both pictures ---- */
-function hold(on) {
-  held = on ? play.deciding.t : null;
-  if (replay) replay.measuring = on;
-}
-function draw() {
-  if (!play) return;
-  const live = held ?? now(), called = !!play.deciding && live >= play.deciding.t - 0.01;
-  $('ruler').hidden = !called;                          // the call shows from the moment that decides it
-  $('hint').hidden = called;
-  if (!replay) return;
-  const sample = (live - play.t[0]) / (play.t[1] - play.t[0]);
-  if (sample !== draw.shown) replay.show(draw.shown = sample);
-  replay.draw();
-}
-function look(name) {
-  replay.look(name);
-  press($('views'), (b) => b.dataset.view === name);
-}
-function resize() { if (replay) replay.resize(stage.clientWidth, stage.clientHeight); }
-
-function say(words) { $('wait').textContent = words; $('wait').hidden = !words; }
-
-/** Shows one film of one play, at the live moment given or from its start. */
-async function open(which, cam, { live = null, run = true } = {}) {
-  const mine = ++asked;
-  coming = { which, live, run };
-  try {
-    if (!plays.has(which)) {
-      const got = await fetch(`plays/${which}.json`);
-      if (!got.ok) throw Error(`plays/${which}.json: ${got.status}`);
-      plays.set(which, await got.json());
-    }
-    if (mine !== asked) return;
-    const next = plays.get(which);
-    press($('clips'), (_, i) => PLAYS[i][0] === which);
-    cam = Math.min(cam, next.clips.length - 1);
-    if (id !== which) $('cameras').innerHTML = next.clips.map((_, i) => `<button type="button" data-camera="${i}">Camera ${i + 1}, ${i ? 'slow' : 'live'}</button>`).join('');
-    press($('cameras'), (_, i) => i === cam);
-    player.video.pause();
-    if (!await player.load(`clips/${which}-${next.clips[cam].name}.mp4`, { fps: next.clips[cam].fps, play: false }) || mine !== asked) return;
-    camera = cam;
-    if (id !== which) { play = next; id = which; replay?.load(play); facts(); hold(false); }
-    if (replay) replay.footage = cam;
-    $('mark').hidden = !play.deciding || !filmed(cam);
-    if (play.deciding) $('mark').style.left = `calc(.5rem + (100% - 1rem) * ${secondsOf(play.deciding.t) / $('video').duration})`;
-    draw.shown = null;
-    if (live !== null) player.seek(Math.max(0, secondsOf(live)));
-    if (run && !matchMedia('(prefers-reduced-motion: reduce)').matches) player.toggle();
-    say('');
-    coming = null;
-  } catch (e) {
-    console.warn(e);
-    if (mine === asked) say('This clip did not load. Check your connection and pick it again.');
-  }
-}
-
-player = makePlayer({ video: $('video'), controls: $('controls'), draw });
-$('controls').insertAdjacentHTML('beforeend', '<button class="btn" type="button" id="moment">Jump to the deciding moment</button>');
-const line = document.createElement('div');
-line.className = 'line';
+// ---- time. The film's own frame while the two are lined up, and a gliding clock once the camera is loose.
+const player = makePlayer({ video, controls: $('controls'), draw });
 const bar = $('controls').querySelector('input');
-bar.replaceWith(line);
-line.append(bar, Object.assign(document.createElement('span'), { id: 'mark', className: 'mark', textContent: 'Deciding moment' }));
-$('clips').innerHTML = PLAYS.map(([name, title]) => `<li><button type="button">${own ? '' : `<img src="pictures/${name}.webp" alt="" width="320" height="180">`}${title}</button></li>`).join('');
-$('clips').querySelectorAll('button').forEach((b, i) => { b.onclick = () => open(PLAYS[i][0], camera); });
-$('cameras').onclick = (e) => {
-  const i = e.target.dataset.camera;
-  if (!i || !play) return;
-  const { which, live, run } = coming ?? { which: id, live: held ?? now(), run: !$('video').paused };
-  open(which, +i, { live, run });
-};
-$('views').querySelectorAll('button').forEach((b) => { b.onclick = () => replay && look(b.dataset.view); });
-$('moment').onclick = async () => {
-  if (!play) return;
-  if (!filmed(camera)) {
-    const other = play.clips.findLastIndex((_, i) => filmed(i)), mine = asked + 1;
-    if (other >= 0) await open(id, other, { live: play.deciding.t, run: false });
-    if (other >= 0 && (mine !== asked || coming)) return;                     // something else was picked meanwhile, or it did not load
-  }
-  player.video.pause();
-  player.seek(secondsOf(play.deciding.t));
-  hold(true);
-  if (replay) { replay.look('moment'); press($('views'), () => false); }
-  if (stage.getBoundingClientRect().top < 0) stage.scrollIntoView({ block: 'center' });      // on a phone the button sits a screen below the picture
-};
-// Any other way of moving through the film lets go of the deciding moment.
-$('video').addEventListener('play', () => held !== null && hold(false));
-bar.addEventListener('input', () => hold(false));
-addEventListener('keydown', (e) => { if (/^Arrow(Left|Right)$/.test(e.key) && held !== null) hold(false); });
-$('replay').addEventListener('keydown', (e) => {
-  const turn = { ArrowLeft: [-6, 0], ArrowRight: [6, 0], ArrowUp: [0, 5], ArrowDown: [0, -5] }[e.key];
-  if (turn && replay) { e.preventDefault(); e.stopPropagation(); replay.turn(...turn); }
-});
+const film = (_, meta) => { if (clip) frame = clamp(Math.round(meta.mediaTime * clip.fps), 0, clip.live.length - 1); since = performance.now(); video.requestVideoFrameCallback(film); };
+video.addEventListener('pause', () => { if (clip && !video.seeking) player.seek((frame + 0.5) / clip.fps); });       // stop on the picture that was shown last
+video.addEventListener('seeked', () => { drawn = ''; });
+function live() {
+  if (!video.requestVideoFrameCallback || video.paused && !video.seeking) frame = clamp(Math.floor(video.currentTime * clip.fps + 0.01), 0, clip.live.length - 1);
+  const next = Math.min(frame + 1, clip.live.length - 1), on = replay.loose && !video.paused ? clamp((performance.now() - since) / 1000 * video.playbackRate * clip.fps, 0, 1) : 0;
+  return clip.live[frame] + on * (clip.live[next] - clip.live[frame]);
+}
 
-open(PLAYS[0][0], FIRST);
-makeReplay($('replay'), { small: matchMedia('(max-width: 40rem)').matches }).then((made) => {
-  replay = made;
-  replay.onview = () => press($('views'), () => false);
-  new ResizeObserver(resize).observe(stage);
-  resize();
-  if (play) { replay.load(play); replay.footage = camera; draw.shown = null; }
-  replay.look('ball', 0);
-  press($('views'), (b) => b.dataset.view === 'ball');
-}, (e) => {
-  console.warn(e);
-  $('replay').hidden = true;
-  stage.insertAdjacentHTML('beforeend', '<p class="wait">The 3D replay needs WebGL, which this browser has turned off. The footage and the results still work.</p>');
+// ---- the picture
+/** The piece of the film that fills the stage. It follows the runner where it cannot show everything. */
+function piece() {
+  const [w, h] = clip.size, a = stage.clientWidth / stage.clientHeight, [x, y, scale] = views[frame];
+  const pw = Math.min(w, h * a, WIDEST * scale), ph = pw / a;
+  return [clamp(x - pw / 2, 0, w - pw), ph < h * 0.8 ? clamp(y - ph / 2, 0, h - ph) : (h - ph) * 0.3, pw, ph];
+}
+
+function draw() {
+  if (!replay || !clip) return;
+  const at = sampleAt(live()), [x, y, w, h] = piece();
+  if (sweep) { wipe += (0.5 - wipe) * 0.045; if (Math.abs(wipe - 0.5) < 0.004) sweep = false; }
+  const key = `${at.toFixed(3)}|${frame}|${camera}|${stage.clientWidth}x${stage.clientHeight}`;
+  if (key !== drawn) {
+    if (drawn.split('|')[0] !== at.toFixed(3)) replay.show(at);
+    replay.through(clip.P[frame].map((r, i) => i === 2 ? r : r.map((v, j) => v - (i ? y : x) * clip.P[frame][2][j])), w, h);
+  }
+  const moved = replay.draw(), split = wipe * (1 - replay.loose);
+  if ((moved || key !== drawn) && replay.loose < 1) {
+    g.drawImage(video, x, y, w, h, 0, 0, real.width, real.height);
+    if ($('lines').checked && !replay.loose) trace(g, real.width, real.height, replay, play, at, real.width / Math.max(700, stage.clientWidth) * (stage.clientWidth < 700 ? 1.3 : 1));
+  }
+  drawn = key;
+  const cut = `inset(0 0 0 ${(100 * split).toFixed(2)}%)`;
+  if (canvas.style.clipPath !== cut) { canvas.style.clipPath = cut; handle.style.left = `${100 * split}%`; handle.setAttribute('aria-valuenow', Math.round(100 * wipe)); }
+  read(Math.round(at));
+}
+
+/** The two distances of the ball, as the range that holds it 9 times out of 10. */
+function read(k) {
+  if (k === read.last) return;
+  read.last = k;
+  const away = play.ballAway?.[k], t = play.t[0] + k * (play.t[1] - play.t[0]);
+  $('read').classList.toggle('none', !away);
+  const show = (name, range, before, after) => {
+    $(name).textContent = range ? words(range, before, after) : 'Not measured yet';
+    const [lo, hi] = (range ?? [0, 0]).map((v) => clamp(50 - 50 * v, 0, 100)), band = $(`${name}-band`);
+    band.style.left = `${hi}%`; band.style.width = `${lo - hi}%`;
+  };
+  show('goal', away?.slice(0, 2), 'short', 'past');
+  show('side', away?.slice(3), 'inside', 'over');
+  $('unseen').hidden = !play.ballHidden?.some(([a, b]) => t > a && t < b);
+}
+
+// ---- wiping, and letting go of the camera
+const dragTo = (e) => { const r = stage.getBoundingClientRect(); sweep = false; wipe = clamp((e.clientX - r.left) / r.width, 0, 1); };
+for (const part of [handle, real]) {
+  part.addEventListener('pointerdown', (e) => {
+    if (e.button || replay?.loose) return;
+    part.setPointerCapture(e.pointerId); part.onpointermove = dragTo; dragTo(e);
+  });
+  for (const over of ['pointerup', 'pointercancel']) part.addEventListener(over, () => { part.onpointermove = null; });
+}
+handle.addEventListener('keydown', (e) => {
+  const to = { ArrowLeft: wipe - 0.05, ArrowRight: wipe + 0.05, Home: 0, End: 1 }[e.key];
+  if (to !== undefined) { e.preventDefault(); e.stopPropagation(); sweep = false; wipe = clamp(to, 0, 1); }
 });
+canvas.addEventListener('keydown', (e) => {
+  const turn = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, 6], ArrowDown: [0, -6], '+': [0, 0, 1.15], '=': [0, 0, 1.15], '-': [0, 0, 1 / 1.15] }[e.key];
+  if (turn && replay && !e.metaKey && !e.ctrlKey) { e.preventDefault(); e.stopPropagation(); replay.turn(...turn); }
+});
+$('look').onclick = () => { if (replay) replay.wantsLoose ? replay.back() : replay.leave(); };
+$('solid').oninput = (e) => { replay.solid = 1 - e.target.value; };
+$('solid').addEventListener('keydown', (e) => { if (e.key.startsWith('Arrow')) e.stopPropagation(); });      // the player's arrow keys step the film
+$('lines').onchange = () => { drawn = ''; };
+
+function resize() {
+  const ratio = Math.min(devicePixelRatio, 2);
+  real.width = Math.round(stage.clientWidth * ratio); real.height = Math.round(stage.clientHeight * ratio);
+  replay?.resize(stage.clientWidth, stage.clientHeight);
+  drawn = '';
+}
+new ResizeObserver(resize).observe(stage);
+
+// ---- clips
+async function open(which, from = null) {
+  const said = $('wait');
+  said.hidden = false; said.textContent = 'Loading';
+  document.querySelectorAll('[data-camera]').forEach((b) => b.setAttribute('aria-pressed', Number(b.dataset.camera) === which));
+  const next = play.clips[which], run = from === null || !video.paused;
+  try {
+    if (!await player.load(`clips/${NAME}-${next.name}.mp4`, { fps: next.fps, play: false })) return;
+  } catch { said.textContent = 'This clip did not load. Pick it again to retry.'; return; }
+  clip = next; camera = which; frame = 0;
+  // Where the runner is in each picture and how many pixels a meter takes there, averaged over most of a second.
+  const hip = clip.P.map((P, i) => {
+    const p = play.people[0], k = 78 * clamp(Math.round(sampleAt(clip.live[i])), p.from, p.to) + 57, v = [0, 1, 2].map((n) => p.joints[k + n] / 1000), [a, b, c] = P.map((r) => r[0] * v[0] + r[1] * v[1] + r[2] * v[2] + r[3]);
+    return [a / c, b / c, Math.hypot(...P[0].slice(0, 3)) / c];
+  });
+  views = hip.map((_, i) => { const near = hip.slice(Math.max(0, i - 12), i + 13); return [0, 1, 2].map((n) => near.reduce((sum, p) => sum + p[n], 0) / near.length); });
+  const first = clip.live[0], last = clip.live.at(-1), place = (el, a, b = a) => { el.style.left = `${100 * clamp((a - first) / (last - first), 0, 1)}%`; if (b !== a) el.style.width = `${100 * (clamp(b, first, last) - clamp(a, first, last)) / (last - first)}%`; };
+  if (play.events.length) place($('moment'), play.zero);
+  if (play.ballHidden?.length) place($('gap'), ...play.ballHidden[0]);
+  if (from !== null) seek(from);
+  $('view').classList.toggle('wide', play.clips.length === 2 && which === 0);
+  drawn = ''; said.hidden = true;
+  if (run && !still) video.play().catch(() => {});
+}
+/** Goes to the picture nearest a live moment. */
+function seek(t) { const i = clip.live.reduce((best, v, k) => Math.abs(v - t) < Math.abs(clip.live[best] - t) ? k : best, 0); player.seek((i + 0.5) / clip.fps); }
+
+async function start() {
+  try {
+    const got = await fetch(`plays/${NAME}.json`);
+    if (!got.ok) throw Error(got.status);
+    [play, replay] = await Promise.all([got.json(), makeReplay(canvas, { small: innerWidth < 700 })]);
+  } catch (e) { console.warn(e); $('wait').textContent = 'The 3D replay did not start. It needs a browser with WebGL.'; return; }
+  replay.load(play);
+  replay.onmove = (loose) => {
+    stage.classList.toggle('loose', loose);
+    $('look').textContent = loose ? 'Back to the clip' : 'Move the camera';
+    drawn = '';
+  };
+  resize();
+  // The sharpest camera comes first.
+  play.clips.map((c, i) => i).reverse().forEach((i) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: play.clips.length === 2 ? ['Wide shot', 'Close shot'][i] : `Camera ${i + 1}` });
+    b.dataset.camera = i; b.onclick = () => open(i, clip ? live() : null);
+    $('cameras').append(b);
+  });
+  if (play.events.length) { $('moment').hidden = false; $('moment').textContent = play.events[0].label; $('moment').onclick = () => { video.pause(); seek(play.zero); }; }
+  const then = play.ballAway?.[Math.round(sampleAt(play.zero))];
+  if (then) $('verdict').textContent = then[0] < 0 && then[1] > 0
+    ? `This clip can't settle the call. When the runner's arm hits the pylon, the front of the ball is anywhere from ${cm(then[1])} cm short of the goal line to ${cm(then[0])} cm past it.`
+    : `When the runner's arm hits the pylon, the front of the ball is ${words(then, 'short of the goal line', 'past the goal line')}.`;
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(film);
+  player.speed?.(0.5);
+  await open(play.clips.length - 1);
+}
+bar.before($('track')); $('track').prepend(bar);                 // the marks lie along the player's own bar
+$('controls').append($('clear'));
+start();

@@ -64,7 +64,7 @@ FAULTS = [  # file, code, broken code, what it does
     ("call.py", "rng.uniform(0, GLOVE)", "0", "glove and ball blob not counted as doubt"),
     ("sync.py", 'self.mirror = bool(cam["mirror"])', "self.mirror = False", "the opposite corner not recognized"),
     ("export.py", 'F = r["t"], r["Xb"][:, 0], calib.world_flip(r["shots"][0].mirror)', 'F = r["t"], r["Xb"][:, 0], calib.world_flip(False)', "a play at the opposite corner reversed"),
-    ("export.py", "eye=np.round(at(eye) @ F, 3)", "eye=np.round(at(eye), 3)", "cameras at the opposite corner reversed"),
+    ("export.py", "np.block([[F, np", "np.block([[np.eye(3), np", "cameras at the opposite corner reversed"),
 ]
 
 

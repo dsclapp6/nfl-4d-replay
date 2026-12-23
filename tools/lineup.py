@@ -14,55 +14,37 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from replay4d import calib, call, corner, export, geom, oneway, outline, people, place, video      # noqa: E402
+from replay4d import calib, call, export, geom, oneway, outline, people, place, video      # noqa: E402
 from replay4d.body import STEP                                                              # noqa: E402
 from tools.film import film                                                                 # noqa: E402
 
 W, H, FPS = 1280, 720, 30
 SLOW = 8                  # output pictures per live frame, so 8 times slower than life
 FLY = 9.0                 # s the free camera circles
-YELLOW, WHITE, LINES = (255, 210, 62), (245, 245, 245), (111, 195, 242)
+YELLOW, WHITE, LINES = (255, 210, 62), (245, 245, 245), (255, 210, 62)
 
 
-def describe(r, folder, o, play):
-    """The play for the replay: the fitted ball and its tilt, the older path where the outline was not fitted."""
-    F, t, d = calib.world_flip(r["shots"][0].mirror), r["t"], video.read_arrays(folder / "bodies.npz")
-    last = float(o["until"]) if "until" in o else max(r["timing"][s.name].live(o["frame"][o["shot"] == i]).max(initial=0) for i, s in enumerate(r["shots"]))
-    fitted = (t >= o["t"][1]) & (t <= last)                                    # up to the last picture that shows any of the ball's edge
-    into = np.clip((t - o["t"][1]) / 4, 0, 1)[:, None]                       # two live frames to go from one path to the other
-    at = lambda v: np.stack([np.interp(t, o["t"], x) for x in v.T], 1)
-    ball = into * at(o["ball"]) + (1 - into) * r["Xb"][:, 0]
-    a = outline.axis(at(o["tilt"]))
-    out = export.describe(r, video.read_json(folder / "call.json"), d["ball_seen"], [d[f"seen{i}"] for i in range(len(r["Xs"]))], 30, [int(i) for i in play.get("looks", {})])
-    out.update(ball=(ball @ F).tolist(), ballAxis=(a @ F).tolist(), ballSeen=np.where(fitted, 2, np.minimum(d["ball_seen"], 1)).tolist(),
-               pylonDown=play.get("pylon_down"), deciding=None, pylon=play.get("pylon"), field=play.get("field"), sure=play.get("sure", 2), colors=play.get("colors", {}))
-    V = np.stack([np.interp(t, o["t"], o["spread"][:, i, j]) + (i == j) * outline.LINE_OFF ** 2 for i, j in ((0, 0), (0, 1), (1, 1))], 1) * 1.645 ** 2 * [F[0, 0] ** 2, F[0, 0] * F[1, 1], F[1, 1] ** 2]
-    out["ballRange"] = np.round(V, 5).tolist()                                  # the same 9 times out of 10 as the distances in words
-    for p in out["people"]:
-        p.update(play.get("looks", {}).get(str(p["solved"]), {}))
-    return out, ball, a, fitted
-
-
-def draw(img, P, box, joints, ball):
-    """Lines, pylon, joints and the ball's outline as solved, drawn onto one picture that is W by H."""
-    def path(points, color, thick=2, closed=False):
+def draw(img, P, box, joints, ball, bold=2, lines=True):
+    """Lines, pylon, joints and the ball's outline as solved, drawn onto one picture. bold: how thick, in pixels."""
+    def path(points, color, thick=bold, closed=False):
         uv, z = geom.project(P, np.asarray(points, float))
         for a, b in zip(range(len(uv) - (not closed)), [*range(1, len(uv)), 0]):
             if z[a] > 0 and z[b] > 0 and np.abs(uv[[a, b]]).max() < 5000:
                 cv2.line(img, *(tuple(int(v) for v in np.round(uv[k] * 16)) for k in (a, b)), color, thick, cv2.LINE_AA, 4)
     s = np.linspace(0, 1, 60)[:, None]
-    path(np.c_[-9 + 29 * s, 0 * s, 0 * s], LINES)
-    path(np.c_[0 * s, 20 * s, 0 * s], LINES)
+    if lines:
+        path(np.c_[-9 + 29 * s, 0 * s, 0 * s], LINES)
+        path(np.c_[0 * s, 20 * s, 0 * s], LINES)
     for a in range(8 * (box is not None)):
         for b in range(a):
             if bin(a ^ b).count("1") == 1:
-                path(box[[a, b]], LINES, 1)
+                path(box[[a, b]], LINES, bold // 2)
     for i, X in joints:
         for a, b in people.BONES:
             path(X[[a, b]], YELLOW if i == 0 else WHITE)
     if ball is not None:
         uv = outline.edge(P[None], ball[0][None], ball[1][None], outline.normals(64))[1][0]
-        cv2.polylines(img, [np.round(uv * 16).astype(np.int32)], True, YELLOW, 2, cv2.LINE_AA, 4)
+        cv2.polylines(img, [np.round(uv * 16).astype(np.int32)], True, YELLOW, bold, cv2.LINE_AA, 4)
 
 
 def caption(img, words, sub=""):
@@ -122,7 +104,7 @@ def main(path, *only):
     import imageio_ffmpeg
     folder, play = Path(path).parent, video.read_play(path)
     r, o = call.load_solution(path), video.read_arrays(folder / "outline.npz")
-    shown, ball, a, fitted = describe(r, folder, o, play)
+    shown, ball, a, fitted = export.outlined(r, folder, play, o)
     t, F, box = r["t"], calib.world_flip(r["shots"][0].mirror), place.pylon(play)
     flip = np.diag([*np.diag(F), 1.0]) if np.allclose(F, np.diag(np.diag(F))) else None
     assert flip is not None

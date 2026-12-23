@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Football 4D Replay: a goal-line play rebuilt in 3D from its camera angles</title>
-<meta name="description" content="Rebuilds a football play in 3D from the camera angles that filmed it, measures it, and says whether it was a touchdown.">
+<title>Football 4D Replay: a close play at the goal line rebuilt in 3D</title>
+<meta name="description" content="Rebuilds a dive for the pylon in 3D from the film of it, lines the two up, and shows where the ball was over the grass and how sure that is.">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="site.css">
@@ -17,76 +17,78 @@
   <a href="https://github.com/dsclapp6/nfl-4d-replay">Code</a>
 </div></header>
 <main id="top">
+  <div class="band">
   <div class="wrap intro">
     <h1>Football 4D Replay</h1>
-    <p>Rebuilds a goal-line play in 3D from the camera angles that filmed it, measures it, and says whether it was a touchdown.</p>
+    <p>Rebuilds a dive for the pylon in 3D from the film of it, and shows where the ball was over the grass and how sure that is.</p>
   </div>
   <section id="demo" class="wrap" aria-label="Demo">
-    <ul class="clips" id="clips"></ul>
-    <div class="pair">
-      <div>
-        <p class="cap">Footage <span id="source"></span></p>
-        <div class="stage"><video id="video" aria-label="The footage"></video><p class="tag" id="tag" hidden></p><p class="wait" id="wait" role="status">Loading</p></div>
-        <div class="tabs" id="cameras" role="group" aria-label="Which camera's footage"></div>
-      </div>
-      <div>
-        <p class="cap">3D replay <span id="hint">Drag to turn it</span><output id="ruler" hidden></output></p>
-        <div class="stage tall"><canvas id="replay" tabindex="0" role="img" aria-label="The play in 3D. Drag, or use the arrow keys while this is selected, to turn it."></canvas></div>
-        <div class="tabs" id="views" role="group" aria-label="Where to watch the 3D replay from">
-          <button type="button" data-view="broadcast">Broadcast</button><button type="button" data-view="goal">Goal line</button><button type="button" data-view="above">Above</button><button type="button" data-view="ball">Follow the ball</button>
-        </div>
-      </div>
+    <div class="view" id="view">
+    <div class="stage" id="stage">
+      <video id="video" aria-hidden="true" playsinline></video>
+      <canvas class="over" id="real" role="img" aria-label="The real clip, with the field lines, joints and ball the program found drawn on it"></canvas>
+      <canvas class="over" id="replay" tabindex="0" role="img" aria-label="The same moment rebuilt in 3D. Drag, or use the arrow keys, to move the camera, and plus and minus to zoom."></canvas>
+      <div id="handle" role="slider" tabindex="0" aria-label="Wipe between the real clip and the 3D replay" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><span>Real clip</span><i></i><span>3D replay</span></div>
+      <p class="wait" id="wait" role="status">Loading</p>
+      <div class="top"><span class="tabs" id="cameras" role="group" aria-label="Which shot"></span><button class="btn main" type="button" id="look">Move the camera</button></div>
     </div>
-    <ul class="key">
-      <li><i class="gap"></i>Path of the ball, and the measured gap</li>
-      <li><i class="plane"></i>Goal-line plane</li>
-      <li><i class="guess"></i>Gray or faded parts were seen by fewer than two cameras and are partly a guess</li>
-    </ul>
+    <dl class="read" id="read">
+      <div><dt>Ball to goal line</dt><dd id="goal"></dd><dd class="gauge" aria-hidden="true"><i id="goal-band"></i></dd></div>
+      <div><dt>Ball to sideline</dt><dd id="side"></dd><dd class="gauge" aria-hidden="true"><i id="side-band"></i></dd></div>
+      <div id="unseen" hidden><dd>The ball is under the runner here, so this is worked out from before and after.</dd></div>
+    </dl>
+    </div>
     <div class="controls" id="controls"></div>
-    <p class="why" id="why" aria-live="polite"></p>
-    <dl class="facts" id="facts"></dl>
-    <p class="note">The first play is real. I can't republish its broadcast, so the left side shows what the program took from each camera: the field lines, the joints and the ball. The other three are staged with the runner's measured motion from that play. The program saw only the finished clips and a few marks on the field and ball. All results were worked out in advance.</p>
+    <span id="track"><span class="marks"><i id="gap" title="Ball hidden"></i><button type="button" id="moment" hidden></button></span></span>
+    <label id="clear">See through <input id="solid" type="range" min="0" max="0.9" step="0.05" value="0"></label>
+    <div class="about">
+      <p class="verdict" id="verdict"></p>
+      <p>The yellow shape on the grass is the ball's outline, sent straight down. The paler shape around it is where the outline could be, 9 times out of 10. Gray body parts were out of the camera's sight. Once you move the camera, a yellow line shows the ball's path. Everything was worked out before you opened this page.</p>
+      <label><input type="checkbox" id="lines" checked> Draw what the program found on the real clip</label>
+    </div>
   </section>
+  </div>
   <section id="built" class="wrap">
     <h2>How it's built</h2>
     <ol class="steps">
-      <li><img src="pictures/cameras.webp" width="800" height="500" loading="lazy" alt="A frame of the footage with the solved field lines drawn over the painted ones."><h3>Find the cameras</h3><p>Painted lines have known sizes. A person marks them on one frame of each clip, and the program works out where that camera stood and follows it through the rest.</p></li>
-      <li><img src="pictures/joints.webp" width="800" height="500" loading="lazy" alt="The runner with a dot on each joint found, and a box around the ball."><h3>Find the runner and the ball</h3><p>Two ready-made neural networks, YOLOX and RTMPose, find the runner and 26 joints. My own tracker follows the ball.</p></li>
-      <li><img src="pictures/clocks.webp" width="800" height="500" loading="lazy" alt="The same instant found in all three clips."><h3>Line up the clocks</h3><p>Replays run in slow motion at an unknown speed. The program finds the timing at which every camera's line of sight meets at the ball and the joints.</p></li>
-      <li><img src="pictures/rebuild.webp" width="800" height="500" loading="lazy" alt="The solved play in 3D with the measured path of the ball."><h3>Rebuild the play</h3><p>One solver finds the path of the ball and every joint that fits all the cameras, with bones that keep their length and feet that stay above the ground.</p></li>
-      <li><img src="pictures/call.webp" width="800" height="500" loading="lazy" alt="The nearest step seen from beyond the sideline, with one dot for the shoe's edge in each repeated rebuild."><h3>Check the call</h3><p>The rebuild is repeated more than 60 times, with a camera left out or every measurement disturbed. At least 95% have to agree, or the answer is "undetermined".</p></li>
+      <li><img src="pictures/camera.webp" width="960" height="600" loading="lazy" alt="A frame of the clip with the solved field lines and pylon drawn over the real ones."><div><h3>Find the camera</h3><p>Painted lines and pylons have known sizes. A person marks a few on one frame, and my code works out where the camera stood and follows it through the clip. Drawn back over the picture, the lines have to sit on the paint.</p></div></li>
+      <li><img src="pictures/joints.webp" width="960" height="600" loading="lazy" alt="The runner with the joints that were found drawn on."><div><h3>Find the players</h3><p>Two ready-made networks, YOLOX and RTMPose, find each person and 26 joints on them. My solver turns those into bodies whose bones keep their length and whose planted feet stay still.</p></div></li>
+      <li><img src="pictures/ball.webp" width="960" height="600" loading="lazy" alt="The ball enlarged, with the fitted outline around it."><div><h3>Fit the ball</h3><p>A football's size and shape are known, so its painted stripe and its edge give the direction it lies in and the way it points. A person marks them on some frames. One smooth path has to explain them all.</p></div></li>
+      <li><img src="pictures/range.webp" width="960" height="600" loading="lazy" alt="The play from above, with the ball's outline on the grass and the larger area it could be in."><div><h3>Work out how far away it was</h3><p>One camera can't measure distance well. The rest comes from contact: the shoe on the turf, and the arm that hits the pylon. What is still open is drawn on the grass as an area.</p></div></li>
     </ol>
-    <p>The camera, clock, 3D and call code is my own, written in Python with NumPy, SciPy and OpenCV. The page is plain JavaScript and draws with three.js. The player and helmet models are ready-made and credited below.</p>
+    <p>The program is Python with NumPy, SciPy and OpenCV. The page is plain JavaScript and draws with three.js. The player and helmet models are ready-made and credited below.</p>
   </section>
   <section id="uses" class="wrap">
     <h2>What it's for</h2>
     <div class="uses">
-      <div><h3>Reviewing close calls</h3><p>See a goal-line play from where no camera stood, with a measured distance and how sure it is. Officials would need it tested against surveyed plays first.</p></div>
-      <div><h3>Broadcast replays</h3><p>Freeze a play and move around it using angles a broadcast already has. Real players and uniforms would need their own models.</p></div>
-      <div><h3>Coaching</h3><p>Step through a runner's footwork and reach from any side, using ordinary video. It would need marks that suit other parts of the field.</p></div>
+      <div><h3>Reviewing close calls</h3><p>See the ball over the line from where no camera stood, with the doubt shown. Officials would need cameras on both sides of the corner, and tests against plays with a surveyed answer.</p></div>
+      <div><h3>Broadcast replays</h3><p>Go from the real picture into the 3D play without a cut. Real players and uniforms would need their own models.</p></div>
+      <div><h3>Coaching</h3><p>Step through a runner's footwork and reach from any side. A person still has to mark each clip.</p></div>
     </div>
   </section>
   <section id="results" class="wrap">
     <h2>How well it works</h2>
-    <div class="scroll"><table><thead><tr><th rowspan="2" scope="col">Play</th><th rowspan="2" scope="col">The call</th><th colspan="2" scope="colgroup">Nearest shoe to the sideline</th><th colspan="2" scope="colgroup">Distance left for the ball</th><th colspan="2" scope="colgroup">Typical error</th></tr><tr><th scope="col">Measured</th><th scope="col">True</th><th scope="col">Measured</th><th scope="col">True</th><th scope="col">Ball</th><th scope="col">Joints</th></tr></thead><tbody>
-      <tr><td>Real broadcast play</td><td>Undetermined</td><td>8 ± 18 cm inside</td><td>Not known</td><td>2.10 ± 0.39 m to the goal line</td><td>Not known</td><td>Not known</td><td>Not known</td></tr>
-      <tr><td>Reach close to the pylon</td><td>Touchdown</td><td>26 ± 9 cm inside</td><td>24 cm inside</td><td>9 ± 9 cm to the pylon</td><td>10 cm</td><td>1.7 cm</td><td>5.9 cm</td></tr>
-      <tr><td>Reach well inside the pylon</td><td>Touchdown</td><td>70 ± 8 cm inside</td><td>69 cm inside</td><td>19 ± 12 cm to the pylon</td><td>20 cm</td><td>2.0 cm</td><td>5.5 cm</td></tr>
-      <tr><td>Foot down near the sideline</td><td>No touchdown</td><td>26 ± 9 cm over</td><td>27 cm over</td><td>2.18 ± 0.34 m to the goal line</td><td>2.34 m</td><td>1.9 cm</td><td>5.6 cm</td></tr>
-    </tbody></table></div>
+    <div class="scroll"><table>
+      <tr><th>Check on this play</th><th>Result</th></tr>
+      <tr><td>Solved field lines against the painted ones, close shot</td><td>Within 0.8 pixels, about 0.4 cm</td></tr>
+      <tr><td>Runner's joints drawn back onto the close shot</td><td>2.6 cm off, typically</td></tr>
+      <tr><td>Ball marks hidden from the program, then predicted</td><td>Half within 0.5 cm, 9 in 10 within 3.8 cm</td></tr>
+      <tr><td>Front of the ball when the arm hits the pylon</td><td>11 cm short to 21 cm past the goal line</td></tr>
+    </table></div>
     <ul class="plain">
-      <li>All three staged calls match the true answer. Each ± reaches across all the repeated rebuilds. The errors count what two or more cameras saw. The staged plays are clean drawings with one runner, so they are easier than a broadcast.</li>
-      <li>It has rebuilt one real broadcast play, and the answer was "undetermined": 58 of 64 rebuilds had the nearest shoe inside the line, and a call needs 61. The officials ruled it a touchdown. In that replay the uniforms are made up, and people standing along the sideline are left out.</li>
-      <li>It works only at a corner of the end zone, where the pylon and the lines give the camera away, and it needs at least two angles. A person still marks the field and the ball.</li>
-      <li>It judges the ball, the steps and the first touch out of bounds. It does not judge whether the ball was held firmly, or any foul.</li>
-      <li>Body parts that fewer than two cameras saw are partly a guess, and turn gray. The way the ball points, the fingers and the pylon's fall are drawn, not measured.</li>
+      <li>The first three checks are about the picture. They say nothing about distance from the camera, which is where the doubt is.</li>
+      <li>Both shots were taken from the same press box. Seen from the pylon they are about 1 degree apart, so the second one adds almost nothing. A camera along the goal line would shrink the range the most.</li>
+      <li>Nobody measured the real play, so its true answer is not known. On three computer-drawn plays with three cameras each, where it is known, all three calls were right and the ball was typically 2 cm off.</li>
+      <li>Only the runner, the nearest defender and the closest official are rebuilt. Their faces, fingers and the pylon's fall are drawn, not measured.</li>
     </ul>
   </section>
 </main>
 <footer><div class="wrap">
+  <h2>More projects</h2>
+  <div class="more"><a href="https://tennissim.darioushclapp.com"><img src="more/tennis.webp" alt="" width="560" height="315" loading="lazy"><span>Tennis Line Calls<small>Close bounces replayed in 3D</small></span></a><a href="https://splat.darioushclapp.com"><img src="more/splat.webp" alt="" width="560" height="315" loading="lazy"><span>Video to 3D<small>A clip becomes a place to move through</small></span></a><a href="https://soccermap.darioushclapp.com"><img src="more/soccer.webp" alt="" width="560" height="315" loading="lazy"><span>Soccer Map<small>Match footage seen from above</small></span></a><a href="https://crowd.darioushclapp.com"><img src="more/crowd.webp" alt="" width="560" height="315" loading="lazy"><span>Crowd Monitoring<small>One person across six cameras</small></span></a><a href="https://pulse.darioushclapp.com"><img src="more/pulse.webp" alt="" width="560" height="315" loading="lazy"><span>Webcam Pulse<small>A heartbeat read from skin color</small></span></a><a href="https://eyecursor.darioushclapp.com"><img src="more/eye.webp" alt="" width="560" height="315" loading="lazy"><span>Eye Cursor<small>Choosing buttons by looking at them</small></span></a></div>
   <nav><a href="https://darioushclapp.com">darioushclapp.com</a><a href="https://github.com/dsclapp6/nfl-4d-replay">Code on GitHub</a><a href="licenses.txt">Licenses</a></nav>
-  <p>Footage: drawn for this project. No broadcast picture is used. Player model: MakeHuman, CC0. "Football helmet" by Poly by Google, CC BY 3.0, recolored and resized.</p>
-  <p>A personal project, not affiliated with or endorsed by the NFL, its teams or any broadcaster.</p>
+  <p>Footage: <a href="https://www.youtube.com/watch?v=xRqY7gsTHyo">a game film</a> by Stevenson University Athletics, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>, cut, cropped and drawn on. Player model: MakeHuman, CC0. "Football helmet" by Poly by Google, CC BY 3.0, recolored and resized.</p>
+  <p>A personal project, not affiliated with or endorsed by the schools shown, the NFL or any broadcaster.</p>
 </div></footer>
 </body>
 </html>

@@ -1,11 +1,11 @@
-"""Stage the plays on the website, film them, and rebuild them from the films alone.
+"""Stage plays whose true distances are known, film them, and rebuild them from the films alone.
 
     python tools/stage.py                 everything: about half an hour
     python tools/stage.py close           one play
     python tools/stage.py --film          only the filming
     python tools/stage.py --solve         only the rebuilding, of clips already filmed
 
-Nobody knows the true distances in the real dive, so the website also shows staged plays, where they are known. The motion is the one
+Nobody knows the true distances in the real dive, so the README also has staged plays, where they are known. Results go to data/staged-*.json. The motion is the one
 measured in the real dive (data/real-dive.json), tidied up: bones keep their length, a planted foot stays where it is,
 the ball stays in the hand and the runner comes to rest. Each play puts it somewhere else on the field, and three pretend
 cameras film it: one live, two in slow motion. The rebuild gets what it would get from real footage, which is the clips
@@ -244,9 +244,10 @@ def errors(play, out):
 
 
 def publish(name):
-    """Put the truth beside the rebuild that the website shows."""
-    play, file = PLAYS[name], ROOT / "web" / "plays" / f"staged-{name}.json"
-    out = json.loads(file.read_text())
+    """Save the rebuild with the truth beside it."""
+    play, file = PLAYS[name], ROOT / "data" / f"staged-{name}.json"
+    out = json.loads((ROOT / "web" / "plays" / file.name).read_text())
+    out["clips"] = [c["name"] for c in out["clips"]]
     out |= dict(title=play["title"], colors=play["colors"], truth=truth(play), errors=errors(play, out))
     file.write_text(json.dumps(out, separators=(",", ":")))
     print(name, out["verdict"], out["deciding"], out["truth"], out["errors"], sep="\n  ", flush=True)

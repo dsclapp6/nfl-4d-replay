@@ -396,11 +396,11 @@ for side in (1, -1):
     q.name, q.video, q.size, q.offset, q.mirror, q.blob, q.cam_frames = "a", "no-such-clip.mp4", (960, 540), np.zeros(2), side < 0, False, np.arange(21)
     q.P = np.tile(np.c_[cam[:, :3] @ F, cam[:, 3]], (21, 1, 1))
     out = export.describe(dict(t=t, Xb=ball_path[:, None], Xs=[runner], shots=[q], timing=dict(a=sync.Clock.steady(0, 1))),
-                          dict(verdict="undetermined", reason=""), np.full(len(t), 2), [np.full((len(t), 26), 2)], 30)
+                          dict(verdict="undetermined", reason=""), np.full(len(t), 2), [np.full((len(t), 26), 2)], 30, rects=dict(a=(100, 40, 700, 460)))
     c = out["clips"][0]
-    again = geom.P_of(*geom.look_at(np.array(c["eye"][3]), np.array(c["aim"][3]), 270 / np.tan(np.radians(c["fov"][3] / 2)), (960, 540)))
+    assert c["size"] == [700, 460] and c["live"][3] == 3
     for ours, true in ((np.array(out["ball"]), world), (np.reshape(out["people"][0]["joints"], (-1, 3)) / 1000, joints.reshape(-1, 3))):
-        assert np.abs(geom.project(again, ours)[0] - geom.project(cam, true)[0]).max() < 1 and out["side"] == side, side
+        assert np.abs(geom.project(np.array(c["P"][3]), ours)[0] + [100, 40] - geom.project(cam, true)[0]).max() < 0.5 and out["side"] == side, side
 
 #     Which moment decides, and the distance that goes with it.
 runs = lambda verdict, foot, step=(165, "toe_l", 0.1, 160, 158): dict(verdict=verdict, runs=64, need=61, touchdown=40, no_touchdown=10, in_doubt=0, foot_inside=50,
@@ -442,33 +442,60 @@ sight = off / 0.1
 assert np.linalg.norm(miss - (miss @ sight)[:, None] * sight, axis=1).max() < 0.03, "the ball leaves its line of sight"
 assert (np.abs(miss @ sight) < 1.645 * np.sqrt(np.einsum("i,nij,j->n", sight, one["spread"][:, :3, :3], sight))).all(), "the stated range is too short"
 
-#     The plays on the website: the staged ones are called as they were staged, the truth lies inside the range shown, and the ball
-#     stays in one hand. The tables on the page and in the README say what the results say.
+#     A second camera that sees the ball only as a blob settles the distance, and the ring at the far end works like the near one.
+Q = geom.P_of(*geom.look_at([-28, 2, 6], [0, 0, 0.5], 3000, (1280, 720)))
+spots = [(Q, when, geom.project(Q, np.array([np.interp(when, t, v) for v in c.T])[None])[0][0]) for when in (0.5, 2.5, 4.5)]
+both = {str(f): oneway.ring(P[f], c[f], a, -1)[[0, 15, 30, 50]].tolist() for f in range(12)}
+two = oneway.fit(P, t, dict(stripe=rings, far=both), t, c + off, also=spots, tries=((0.3, -0.1),))
+assert np.linalg.norm(two["ball"] - c, axis=1).max() < 0.04 < np.linalg.norm(miss, axis=1).max(), "a second camera does not settle the distance"
+
+#     The shoe that decides a catch is measured at its outer edge, and only while it is planted.
+feet = np.zeros((12, 26, 3))
+feet[..., 1], feet[6:, :, 1] = 0.30, -1
+feet[:6, J["heel_r"], 1] = 0.24
+inside = oneway.footing(dict(foot="r", planted=[0, 2.5]), dict(t=np.arange(12) * 0.5, p0=feet))
+assert abs(np.median(inside) - (0.24 - oneway.SHOE)) < 0.01 and 0.06 < inside.std() < 0.12
+
+#     The staged plays are called as they were staged, the truth lies inside the range stated, and the ball stays in one hand.
+#     The README and the page say what the results say.
 def about(r):
-    """The middle of a range and how far it reaches either way, rounded as the page does (app.js)."""
+    """The middle of a range and how far it reaches either way."""
     m, off = abs(sum(r)) / 2, (r[1] - r[0]) / 2
     return f"{int(100 * m + 0.5)} ± {int(np.ceil(100 * off))} cm" if m < 0.995 else f"{m:.2f} ± {off:.2f} m"
 
 
-size, over = lambda m: f"{int(100 * abs(m) + 0.5)} cm" if abs(m) < 0.995 else f"{abs(m):.2f} m", lambda m: "inside" if m > 0 else "over"
-published = [Path(__file__).parent / "web" / "plays" / f"{n}.json" for n in ("real-dive", "staged-close", "staged-inbounds", "staged-stepped-out")]
-for file in published:
-    p = json.loads(file.read_text())
-    d, truth = p["deciding"], p.get("truth")
+root, size, over = Path(__file__).parent, lambda m: f"{int(100 * abs(m) + 0.5)} cm" if abs(m) < 0.995 else f"{abs(m):.2f} m", lambda m: "inside" if m > 0 else "over"
+readme, site = (root / "README.md").read_text(), (root / "web" / "index.html").read_text()
+real = json.loads((root / "data" / "four-camera-dive.json").read_text())
+rows = [["Real dive, four cameras", real["verdict"], real, {}, {}]]
+for n in ("close", "inbounds", "stepped-out"):
+    p = json.loads((root / "data" / f"staged-{n}.json").read_text())
+    d, truth = p["deciding"], p["truth"]
+    assert p["verdict"] == truth["verdict"], n
+    for k in ("foot", "short" if "short" in d else "wide"):
+        assert d[k][0] <= truth[k] <= d[k][1], (n, k, d[k], truth[k])
+    seen, joints = np.array(p["ballSeen"]) > 0, np.reshape(p["people"][0]["joints"], (p["n"], 26, 3)) / 1000
+    gap = np.stack([np.linalg.norm(joints[:, J[f"wrist_{s}"]] - np.array(p["ball"]), axis=1) for s in "lr"])[:, seen]
+    assert gap.min(0).max() < 0.25 and len(set(gap.argmin(0))) == 1, (n, gap.min(0).max())
+    rows.append([p["title"], p["verdict"], d, truth, p["errors"]])
+for title, verdict, d, truth, errors in rows:
     ball, where = ("short", "to the goal line") if "short" in d else ("wide", "to the pylon")
-    known = ["Not known"] * 4
-    if truth:
-        assert p["verdict"] == truth["verdict"], file.name
-        for k in ("foot", ball):
-            assert d[k][0] <= truth[k] <= d[k][1], (file.name, k, d[k], truth[k])
-        known = [f"{size(truth['foot'])} {over(truth['foot'])}", f"{size(truth[ball])}", *(f"{p['errors'][k][0]:.1f} cm" for k in ("ball", "joints"))]
-        seen, joints = np.array(p["ballSeen"]) > 0, np.reshape(p["people"][0]["joints"], (p["n"], 26, 3)) / 1000
-        gap = np.stack([np.linalg.norm(joints[:, J[f"wrist_{s}"]] - np.array(p["ball"]), axis=1) for s in "lr"])[:, seen]
-        assert gap.min(0).max() < 0.25 and len(set(gap.argmin(0))) == 1, (file.name, gap.min(0).max())
-    cells = [p.get("title", "Real broadcast play"), p["verdict"].capitalize(), f"{about(d['foot'])} {over(sum(d['foot']))}", known[0], f"{about(d[ball])} {where}", *known[1:]]
-    for page, row in ("README.md", "| " + " | ".join(cells) + " |"), ("web/index.html", "<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>"):
-        assert row in (Path(__file__).parent / page).read_text(), f"{page} should say {row}"
+    known = [f"{size(truth['foot'])} {over(truth['foot'])}", size(truth[ball]), *(f"{errors[k][0]:.1f} cm" for k in ("ball", "joints"))] if truth else ["Not known"] * 4
+    row = "| " + " | ".join([title, verdict.capitalize(), f"{about(d['foot'])} {over(sum(d['foot']))}", known[0], f"{about(d[ball])} {where}", *known[1:]]) + " |"
+    assert row in readme, f"README.md should say {row}"
+for line in (f"in {real['foot_inside']} of {real['runs']} rebuilds, from {-100 * real['foot'][0]:.0f} cm out to {100 * real['foot'][1]:.0f} cm in", f"in {real['in_doubt']} of {real['runs']} rebuilds"):
+    assert line in readme, f"README.md should say {line}"
+
+dive = json.loads((root / "web" / "plays" / "pylon-dive.json").read_text())
+now = dive["ballAway"][round((dive["zero"] - dive["t"][0]) / 0.5)]
+said = f"{100 * now[1]:.0f} cm short to {-100 * now[0]:.0f} cm past the goal line"
+assert now[0] < 0 < now[1] and said in site and said in readme, f"the README and the page should say {said}"
+#     On the page the ball starts and stays at the runner's hands, its axis is a direction, and it never jumps.
+shown, joints = np.array(dive["ballSeen"]) > 0, np.reshape(dive["people"][0]["joints"], (dive["n"], 26, 3)) / 1000
+ball = np.array(dive["ball"])[shown]
+assert np.linalg.norm(joints[shown][:, [J["wrist_l"], J["wrist_r"]]] - ball[:, None], axis=2).min(1).max() < 0.35
+assert np.linalg.norm(np.diff(ball, axis=0), axis=1).max() < 0.25 and np.allclose(np.linalg.norm(np.array(dive["ballAxis"])[shown], axis=1), 1, atol=1e-3)
 
 print("selfcheck OK: triangulation, refinement, calibration, a pass slowed by air, corner calibration from marks, "
       "replay sync, bodies, disturbed rebuilds, the call, following a player, a drawn play through "
-      "shot cutting, cameras and ball, loose balls, one-sided views, and the website's numbers at both corners")
+      "shot cutting, cameras and ball, loose balls, one-sided views, the page's cameras at both corners, and the numbers in the README and on the page")

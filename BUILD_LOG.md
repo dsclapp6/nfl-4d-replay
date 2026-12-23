@@ -223,7 +223,7 @@ The dive I can show was filmed twice, from the same press box. Seen from the pyl
 
 One close view still says a lot. It shows the ball's direction and tilt to about half a centimeter. The missing distance comes from what the runner touches: a shoe planted on the turf, a forearm that hits the pylon, an elbow that lands. I tested how much the pylon matters by solving the play without it, and the ball moved about 30 cm. So the range on the grass is long along the line of sight, and longer still away from that moment.
 
-When the arm hits the pylon, the front of the ball is somewhere between 22 cm past the goal line and 17 cm short of it. The clip can't settle where the ball was at that moment.
+When the arm hits the pylon, the front of the ball is somewhere between 21 cm past the goal line and 11 cm short of it. The clip can't settle where the ball was at that moment.
 
 I also hid a third of the ball marks at a time and predicted them from the rest. Half of the predictions were within 0.5 cm in the picture, and 9 out of 10 within 3.8 cm. The worst came at the ends of the clip.
 
@@ -231,7 +231,7 @@ I also hid a third of the ball marks at a time and predicted them from the rest.
 
 Three shots show this catch, two from the press box and one from behind the end zone. Seen from the ball, those two spots are 79 degrees apart, so this time the cameras really do fix the distance.
 
-The press box view shows both painted rings on the ball, which gives its tilt in every picture. From behind the end zone the ball is a dark smudge about 10 pixels wide, but that is enough to place it. As a check I hid that view and let the catching hand stand in for it. The ball moved by 13 cm at most.
+The press box view shows both painted rings on the ball, which gives its tilt in every picture. From behind the end zone the ball is a dark smudge about 10 pixels wide, but that is enough to place it. As a check I hid that view and let the catching hand stand in for it. The ball moved by 6 cm in a typical picture and 14 cm at most.
 
 At first the ball sat a quarter of a meter off in the end zone view. My program put it between both hands, and this receiver used one. The play now says which hand has it.
 
@@ -240,6 +240,18 @@ The foot that comes down with the ball lands 55 to 82 cm inside the sideline, so
 ### A ball nobody holds
 
 My test catches were wrong in a telling way. When a ball popped out of the hands, the estimate lost it by meters, because it treated a flying ball like one stuck in a pile. Now a loose ball away from everybody only falls. In simulated catches with made-up errors, the hidden ball is off by about 3 cm in half of the frames, against 10 cm for a straight line between sightings. The stated 90% range holds the truth 87% of the time overall, but only 77% while the ball is in the air. Those are simulations and say nothing about real film.
+
+### One picture, two ways to look at it
+
+The page used to have the footage on the left and the replay on the right, with line drawings where I couldn't show the film. Side by side, nobody can check whether they agree. Now they lie on top of each other, drawn from the same solved camera, and a handle wipes between them. If a foot or a line is off, it shows at the edge of the wipe.
+
+Dragging the replay lets go of the filming camera. That camera stood about 60 meters away with a long zoom, and a close look around needs a wide lens a few meters off. Moving straight from one to the other made the players swell and shrink. The lens and the distance now change together, so the runner stays the same size on the screen while the background shifts.
+
+Drawing the ball also showed a fault in the saved play. For the first few frames the ball flew in from 25 meters away, because the new fit was blended with an older path that had never seen the ball. It now starts where the fit starts.
+
+Watching the page frame by frame turned up three more problems. In the wide shot the handle sat over a celebrating teammate, and the runner was only on the 3D side, so that shot is now enlarged around the runner. The official walked in front of the free camera just as the ball arrived, so anybody standing between that camera and the ball now turns to glass.
+
+The third was in Safari's engine. After a jump to the pylon hit it kept the film frame from before the jump, and the page read out the ball's distance for the wrong moment. The page now takes the time from the film itself whenever it is paused.
 
 ### Was it a touchdown? (still open)
 

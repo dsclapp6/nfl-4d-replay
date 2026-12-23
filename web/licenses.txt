@@ -1,17 +1,29 @@
 CREDITS AND LICENSES: Football 4D Replay
 
-The page, its Python code and the staged footage: MIT, (c) 2026 Darioush Clapp.
-https://github.com/dsclapp6/nfl-4d-replay
+The page and its Python code: MIT, (c) 2026 Darioush Clapp. https://github.com/dsclapp6/nfl-4d-replay
+The clips, the pictures and the 3D replay made from them are not covered by it. See the next section.
 
-3D MODELS (assets/), also seen in the footage and pictures
+FOOTAGE
+  clips/pylon-dive-shot_000.mp4, clips/pylon-dive-shot_001.mp4, plays/pylon-dive.json and the pictures in pictures/
+  "MAC Football Play of the Week: Devin Salisbury Stretches for Touchdown" by Stevenson University Athletics
+  (Stevenson Mustangs), https://www.youtube.com/watch?v=xRqY7gsTHyo, Creative Commons Attribution 3.0,
+  https://creativecommons.org/licenses/by/3.0/
+  Changed: cut to two short pieces, cropped, compressed again, sound removed, lines drawn on.
+  The schools shown have no connection to this project and do not endorse it.
+
+3D MODELS (assets/), also seen in the pictures
   body.json     Player figure, from MakeHuman by the MakeHuman team, CC0 1.0. Reshaped and simplified.
                 https://github.com/makehumancommunity/makehuman
   helmet.glb    "Football helmet" by Poly by Google, CC BY 3.0. Recolored and resized. https://poly.pizza/m/dCmNk08B6gs
   CC BY 3.0: https://creativecommons.org/licenses/by/3.0/    CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
 
+MORE/
+  Small pictures of my other projects. Each project's page credits what is in them.
+
 PROGRAMS AND TYPE
   three.js r187, MIT. (c) three.js authors. vendor/three.LICENSE
-  Schibsted Grotesk, SIL Open Font License 1.1, Latin letters only. https://github.com/schibsted/schibsted-grotesk
+  font.woff2: Mona Sans, Copyright 2022 The Mona Sans Project Authors (https://github.com/github/mona-sans),
+  SIL Open Font License 1.1. The Latin part, as Google Fonts serves it.
 
 The full texts follow.
 
@@ -41,14 +53,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
-======== SIL Open Font License 1.1 (Schibsted Grotesk) ========
-
-Copyright 2023 The Schibsted-Grotesk Project Authors (https://github.com/schibsted/schibsted-grotesk)
-
-This Font Software is licensed under the SIL Open Font License, Version 1.1.
-This license is copied below, and is also available with a FAQ at:
-http://scripts.sil.org/OFL
-
+======== SIL Open Font License 1.1 (Mona Sans) ========
 
 -----------------------------------------------------------
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007

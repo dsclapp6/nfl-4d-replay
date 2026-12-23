@@ -2,8 +2,8 @@
 
     python -m replay4d.export footage/my-play/play.json
 
-The numbers are positions over time, who saw what, the cameras and the call. Git ignores all of it except the staged plays,
-because footage usually belongs to somebody else.
+The numbers are positions over time, who saw what, the cameras and the call. Git ignores all of it except the play on the
+published page, because footage usually belongs to somebody else.
 x runs downfield from the goal line, y across the field from the sideline and z up. `side` is 1 when the field lies on the
 y > 0 side of that sideline and -1 when it lies on the other, as at the opposite corner of the end zone. The solving and
 the call treat both corners alike, so the flip happens here, once, for everything that has a place.
@@ -13,12 +13,14 @@ import re
 import sys
 from pathlib import Path
 import numpy as np
-from replay4d import calib, call, sync, video
+from replay4d import calib, call, outline, video
 from replay4d.body import STEP
 from replay4d.people import J
 
 PLAYS = Path(__file__).resolve().parent.parent / "web" / "plays"
 PARTS = {"toe": "foot", "heel": "foot", "wrist": "hand", "elbow": "elbow", "knee": "knee", "hip": "hip", "shoulder": "shoulder", "head": "head"}
+RUNUP = 8.0            # live frames a clip starts before the ball was fitted
+HIDDEN = 4.0           # live frames between two marked pictures of the ball after which it counts as out of sight in between
 TITLES = {"touchdown": "Touchdown", "no touchdown": "No touchdown", "undetermined": "Undetermined", "in bounds": "In bounds", "out of bounds": "Out of bounds"}
 
 
@@ -67,17 +69,16 @@ def stands(hips, seconds):
     return np.linalg.norm(hips[-1, :2] - hips[0, :2]) < 2 * seconds
 
 
-def clip(s, clock, t, F):
-    """One camera: its clock, and at every solved moment it filmed, where it stood, a point it looked at and how wide."""
-    P = s.P / np.linalg.norm(s.P[:, 2:, :3], axis=2, keepdims=True)
-    eye = -np.linalg.solve(P[:, :, :3], P[:, :, 3:])[..., 0]
-    aim = eye + np.linalg.norm(eye, axis=1, keepdims=True) * P[:, 2, :3]
-    wide = 2 * np.degrees(np.arctan(s.size[1] / 2 / sync.focal(P, s.size)))
-    f = clock.frame(t)
-    use = np.flatnonzero((f >= s.cam_frames[0]) & (f <= s.cam_frames[-1]))
-    at = lambda v: np.stack([np.interp(f[use], s.cam_frames, x) for x in v.T], 1)
-    return dict(name=s.name, fps=video.fps(s.video), clock=[clock.frames.tolist(), clock.at.tolist()], first=int(use[0]),
-                eye=np.round(at(eye) @ F, 3).tolist(), aim=np.round(at(aim) @ F, 3).tolist(), fov=np.round(at(wide[:, None])[:, 0], 3).tolist())
+def clip(s, clock, span, F, rect=None):
+    """One camera: the frames of its clip between two live moments, the live moment of each, and the matrix that
+    turns meters on the field into pixels. rect: the piece of the picture that is shown, [left, top, width, height]."""
+    x, y, w, h = rect or (0, 0, *s.size)
+    live = clock.live(s.cam_frames)
+    use = np.flatnonzero((live >= span[0]) & (live <= span[1]))
+    P = s.camera(s.cam_frames[use])[0] @ np.block([[F, np.zeros((3, 1))], [np.zeros((1, 3)), np.ones((1, 1))]])
+    P = np.array([[1, 0, -x], [0, 1, -y], [0, 0, 1]]) @ P / np.linalg.norm(P[:, 2:, :3], axis=2, keepdims=True)
+    return dict(name=s.name, fps=video.fps(s.video), size=[int(w), int(h)], first=int(s.cam_frames[use[0]]), live=np.round(live[use], 4).tolist(),
+                P=[[[float(f"{v:.7g}") for v in row] for row in m] for m in P])
 
 
 def deciding(c):
@@ -92,8 +93,9 @@ def deciding(c):
     return out | dict(foot=s["foot"], inside=c["foot_inside"], doubt=c["in_doubt"], yes=c["touchdown"], no=c["no_touchdown"], runs=c["runs"], need=c["need"])
 
 
-def describe(r, c, ball_seen, seens, fps, keep=()):
-    """The play as the replay wants it. keep: people to show even if they only stand there. ball_seen, seens: how many cameras saw the ball and each person's joints."""
+def describe(r, c, ball_seen, seens, fps, keep=(), rects={}, span=None):
+    """The play as the replay wants it. keep: people to show even if they only stand there. rects: the piece of each clip to show, and
+    span: from when to when; without them, everything. ball_seen, seens: how many cameras saw the ball and each person's joints."""
     t, B, F = r["t"], r["Xb"][:, 0], calib.world_flip(r["shots"][0].mirror)
     e = c.get("main") or {}
     zero = e["ball"][0] if e else float(t[len(t) // 2])
@@ -114,19 +116,54 @@ def describe(r, c, ball_seen, seens, fps, keep=()):
                            joints=np.round(1000 * X @ F).astype(int).ravel().tolist(), seen=seen.ravel().tolist()))
     return dict(t=[float(t[0]), float(t[0] + STEP)], n=len(t), zero=zero, fps=fps, side=int(F[1, 1]), offset=np.round(r["shots"][0].offset, 4).tolist(),
                 ball=np.round(B @ F, 3).tolist(), ballSeen=ball_seen.tolist(), pylonDown=call.knocked(t, B, ball_seen > 0, r["Xs"][0]),
-                events=events, verdict=c["verdict"], call=explain(c, fps), deciding=deciding(c) if e else None, people=people, clips=[clip(s, r["timing"][s.name], t, F) for s in r["shots"]])
+                events=events, verdict=c["verdict"], call=explain(c, fps), deciding=deciding(c) if e else None, people=people, clips=[clip(s, r["timing"][s.name], span or (t[0], t[-1]), F, rects.get(s.name)) for s in r["shots"]])
+
+
+def outlined(r, folder, play, o):
+    """The play with the ball as outline.py or oneway.py fitted it: its place, the way it points, how far it may be off along
+    the ground, and the distances that go with that. Where the outline was not fitted, the older path. Also returns the
+    ball's middle, its long axis and at which moments they were fitted, as the solver has them."""
+    F, t, d = calib.world_flip(r["shots"][0].mirror), r["t"], video.read_arrays(folder / "bodies.npz")
+    last = float(o["until"]) if "until" in o else max(r["timing"][s.name].live(o["frame"][o["shot"] == i]).max(initial=0) for i, s in enumerate(r["shots"]))
+    fitted = (t >= o["t"][1]) & (t <= last)                                    # up to the last picture that shows any of the ball's edge
+    known = d["ball_seen"][np.flatnonzero(fitted)[0]] > 1                      # one camera alone says nothing about how far away the ball was
+    into = np.clip((t - o["t"][1]) / 4, 0, 1)[:, None] if known else np.ones((len(t), 1))      # two live frames to go from one to the other
+    at = lambda v: np.stack([np.interp(t, o["t"], x) for x in v.T], 1)
+    ball, axis = into * at(o["ball"]) + (1 - into) * r["Xb"][:, 0], outline.axis(at(o["tilt"]))
+    looks = play.get("looks", {})
+    out = describe(r, video.read_json(folder / "call.json"), d["ball_seen"], [d[f"seen{i}"] for i in range(len(r["Xs"]))],
+                   video.fps(r["shots"][0].video), [int(i) for i in looks], play.get("show", {}), (t[fitted][0] - RUNUP, t[fitted][-1]))
+    # Both ranges hold the ball 9 times out of 10: the one drawn on the grass, [xx, xy, yy] in m^2, and the one in numbers.
+    along = np.stack([np.interp(t, o["t"], o["spread"][:, i, j]) + (i == j) * outline.LINE_OFF ** 2 for i, j in ((0, 0), (0, 1), (1, 1))], 1)
+    goal, side = outline.ranges(o, t[fitted], 4000)
+    away = np.full((len(t), 5), None)
+    away[fitted] = np.round(np.c_[np.percentile(goal, [5, 95], axis=1).T, (goal < 0).mean(1), np.percentile(side, [5, 95], axis=1).T], 3)
+    out.update(ball=np.round(ball @ F, 4).tolist(), ballAxis=np.round(axis @ F, 4).tolist(), ballSeen=np.where(fitted, 2, np.minimum(d["ball_seen"], 1) * (play.get("sure", 2) > 1)).tolist(),
+               ballRange=np.round(along * 1.645 ** 2 * [1, F[0, 0] * F[1, 1], 1], 5).tolist(), ballAway=[None if a[0] is None else a.tolist() for a in away],
+               pylonDown=play.get("pylon_down"), deciding=None, sure=play.get("sure", 2), **{k: play[k] for k in ("pylon", "field", "colors") if k in play})
+    if "moment" in play:
+        out.update(zero=play["moment"]["t"], events=[play["moment"]])
+    seen = np.unique(np.concatenate([r["timing"][s.name].live(o["frame"][o["shot"] == i]) for i, s in enumerate(r["shots"])]))
+    out["ballHidden"] = [[round(float(a), 2), round(float(b), 2)] for a, b in zip(seen, seen[1:]) if b - a > HIDDEN]
+    for p in out["people"]:
+        p.update(looks.get(str(p["solved"]), {}))
+    return out, ball, axis, fitted
 
 
 def main(path):
-    r, folder = call.load_solution(path), Path(path).parent
+    r, folder, play = call.load_solution(path), Path(path).parent, video.read_play(path)
     d = video.read_arrays(folder / "bodies.npz")
-    name = re.sub(r"[^a-z0-9]+", "-", video.read_play(path)["title"].lower()).strip("-")
-    out = describe(r, video.read_json(folder / "call.json"), d["ball_seen"], [d[f"seen{i}"] for i in range(len(r["Xs"]))],
-                   video.fps(r["shots"][0].video))
+    name = re.sub(r"[^a-z0-9]+", "-", play["title"].lower()).strip("-")
+    if (folder / "outline.npz").exists():
+        out = outlined(r, folder, play, video.read_arrays(folder / "outline.npz"))[0]
+    else:
+        out = describe(r, video.read_json(folder / "call.json"), d["ball_seen"], [d[f"seen{i}"] for i in range(len(r["Xs"]))],
+                       video.fps(r["shots"][0].video), rects=play.get("show", {}))
     PLAYS.mkdir(exist_ok=True)
     (PLAYS.parent / "clips").mkdir(exist_ok=True)
-    for s in r["shots"]:
-        video.for_browsers(s.video, PLAYS.parent / "clips" / f"{name}-{s.name}.mp4")
+    for s, c in zip(r["shots"], out["clips"]):
+        x, y = play.get("show", {}).get(s.name, (0, 0))[:2]
+        video.for_browsers(s.video, PLAYS.parent / "clips" / f"{name}-{s.name}.mp4", c["first"], len(c["live"]), (x, y, *c["size"]))
     target = PLAYS / f"{name}.json"
     target.write_text(json.dumps(out, separators=(",", ":")))
     print(f"wrote {target.name}: {len(out['people'])} players, {out['n']} moments, {target.stat().st_size / 1e6:.1f} MB")

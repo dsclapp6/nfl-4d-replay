@@ -1,28 +1,27 @@
 # Football 4D Replay
 
-Rebuilds a goal-line play in 3D from the camera angles that filmed it, measures it, and says whether it was a touchdown.
+Rebuilds a dive for the pylon in 3D from the film of it, and shows where the ball was over the grass and how sure that is.
 
-<a href="https://nfl4d.darioushclapp.com"><img src="docs/side-by-side.webp" width="100%" alt="The footage of a dive for the pylon on the left. On the right, the same moments rebuilt in 3D and seen from beside the runner."></a>
+<a href="https://nfl4d.darioushclapp.com"><img src="docs/wipe.webp" width="100%" alt="The film of a dive for the pylon. A line wipes across it and turns it into the 3D replay, seen from the same camera."></a>
 
-**[Open the demo](https://nfl4d.darioushclapp.com).** The footage and the 3D replay play side by side, in step. You can turn the replay, scrub both together, and jump to the moment that decides the call. There the replay draws the goal-line plane and the measured gap.
+**[Open the demo](https://nfl4d.darioushclapp.com).** Slide between the real clip and the 3D replay. Then drag the replay to leave the filming camera and look at the play from any side. The ball's outline is sent straight down onto the grass, with its distance to the goal line and the sideline.
 
-The first play is **a real broadcast dive**, rebuilt from its four camera angles. Broadcast footage isn't mine to share, so the page shows line drawings of what the program took from each camera, and links to the club's own upload. The answer for that play is "undetermined".
-
-The other three are **computer-drawn**, with the runner's measured motion from the real dive. Their true distances are known, so the program's answers can be checked. In one the ball passes close to the pylon, in one well inside it, and in one a foot lands out of bounds first, at the opposite corner of the field. The program was given only the finished clips and a few marks on the field and the ball.
+This clip can't settle whether the ball crossed the line in time, and the page says so. When the runner's arm hits the pylon, the front of the ball is anywhere from 11 cm short to 21 cm past the goal line.
 
 ## How it works
 
 | | |
 |---|---|
-| <img src="web/pictures/cameras.webp" width="320" alt="A frame of the footage with the solved field lines drawn over the painted ones."> | **Find the cameras.** Painted lines and pylons have known sizes. Marking them on one frame of each clip is enough to work out where that camera stood and how far it was zoomed in. The program then follows the camera through the rest of the clip. |
-| <img src="web/pictures/joints.webp" width="320" alt="The runner with a dot on each joint found, and a box around the ball."> | **Find the runner and the ball.** Two ready-made neural networks find the people and 26 joints on each. The ball is followed by this project's own tracker. |
-| <img src="web/pictures/clocks.webp" width="320" alt="The same instant found in all three clips."> | **Line up the clocks.** Replays run in slow motion at an unknown speed, and the speed can change partway through. At the right timing, the sight lines from different cameras meet at the ball and at the joints. At the wrong timing they miss. |
-| <img src="web/pictures/rebuild.webp" width="320" alt="The solved play in 3D with the measured path of the ball."> | **Rebuild the play.** One solver finds the 3D path of the ball and of every joint that fits all cameras, keeps bones the same length and keeps feet out of the ground. |
-| <img src="web/pictures/call.webp" width="320" alt="The nearest step seen from beyond the sideline, with one dot for the shoe's edge in each repeated rebuild."> | **Check the call.** The whole rebuild is repeated at least 63 times, with each camera removed in turn and then with every input disturbed. At least 95% must agree, or the answer is "undetermined". |
+| <img src="web/pictures/camera.webp" width="320" alt="A frame of the clip with the solved field lines and pylon drawn over the real ones."> | **Find the camera.** Painted lines and pylons have known sizes. A person marks a few of them on one frame. The program works out where the camera stood and how far it was zoomed in, then follows it through the clip. |
+| <img src="web/pictures/joints.webp" width="320" alt="The runner with the joints that were found drawn on."> | **Find the players.** Two ready-made neural networks find the people and 26 joints on each. This project's solver turns those into bodies whose bones keep their length and whose planted feet stay still. |
+| <img src="web/pictures/ball.webp" width="320" alt="The ball enlarged, with the fitted outline around it."> | **Fit the ball.** A football's size and shape are known, so its painted stripe and its edge give its direction and its tilt. A person marks them on some frames, and one smooth path has to explain them all. |
+| <img src="web/pictures/range.webp" width="320" alt="The play from above, with the ball's outline on the grass and the larger area it could be in."> | **Work out how far away it was.** With cameras on different sides, their sight lines cross at the ball. With one side only, the distance comes from contact: the shoe on the turf, and the arm that hits the pylon. What stays open is drawn on the grass as an area. |
+
+Replays often run in slow motion at an unknown speed. The program finds the timing at which the views agree. With enough cameras it also makes the call: it repeats the whole rebuild at least 63 times with every input disturbed, and at least 95% must agree, or the answer is "undetermined".
 
 ## Try it
 
-Needs Python 3.12 or newer. The finished plays are included, so this opens the website on your own computer with nothing to install:
+Needs Python 3.12 or newer. The finished play is included, so this opens the website on your own computer with nothing to install:
 
 ```bash
 git clone https://github.com/dsclapp6/nfl-4d-replay.git
@@ -58,14 +57,14 @@ You need the live shot and at least one replay from another angle, each with a c
 
 Step 4 also saves the solved play as `bodies.npz` and the call as `call.json`, both next to `play.json`. To make the call again without solving the play again, run `python -m replay4d.call footage/my-play/play.json`.
 
-**You can't recompute the real dive's 58 of 64 from this repo.** That needs its `bodies.npz` and the tracking files beside it, which come from the footage and aren't included. The steps above make the same files for your own play. To check the call without any footage, run `python -m replay4d.dives`.
+**You can't recompute the two real plays from this repo.** That needs the tracking files and the marks made by hand, which aren't included. The steps above make the same files for your own play. To check the call without any footage, run `python -m replay4d.dives`.
 
 Check the `.overlay.jpg` pictures it saves next to the clips. If the drawn lines don't sit on the paint, don't trust the result.
 
 </details>
 
 <details>
-<summary><b>Remake the website's plays and pictures</b></summary>
+<summary><b>Work on the website</b></summary>
 
 <br>
 
@@ -73,28 +72,40 @@ The page in `web/` is plain files with no build step. It works in Chrome, Firefo
 
 | Command | What it does |
 |---|---|
-| `python tools/stage.py` | Films the plays, solves them from the clips, and writes the results with the truth beside them. `--film` or `--solve` does one half |
-| `python tools/broadcast.py` | Puts the real dive on the page: its replay, and line drawings of what each camera gave. Needs the solved play, which isn't in this repo |
-| `python tools/pictures.py` | Makes the pictures on the page and above from those results |
-| `python tools/check_page.py` | Opens the page in three browsers at five sizes, plays every clip to the end, and checks the buttons, the keyboard and a missing file |
+| `python tools/check_page.py` | Opens the page in three browsers and five sizes, plays both shots to the end, and checks the wipe, the camera, the keyboard and a missing file |
+| `python tools/lineup.py footage/my-play/play.json` | Films the real clip beside the replay from the same camera, to check by eye that they line up |
+| `python tools/pictures.py footage/my-play/play.json` | Makes the pictures on the page and above |
+| `python tools/stage.py` | Films three computer-drawn plays, solves them from the clips, and writes the results with the truth beside them to `data/` |
 | `python tools/slim_vendor.py` | Strips comments from the three.js files, after updating them |
-
-**How the clips were chosen.** The plays were set up to differ in what decides them: a ball close to the pylon, a ball well inside it, and a foot over the sideline. The last uses the opposite corner because an earlier version got that corner wrong. I set where each run goes before solving it, and the page shows whatever the solver answered.
 
 </details>
 
 ## Accuracy and limits
 
-**The plays on the page.** All four went through every step, from video to call. The staged ones are clean drawings with one runner, so they are easier than a broadcast.
+**The play on the page.** Nobody measured the real play, so its true answer is not known. The first three checks are about the picture. They say nothing about distance from the camera, which is where the doubt is.
+
+| Check | Result |
+|---|---|
+| Solved field lines against the painted ones, close shot | Within 0.8 pixels, about 0.4 cm |
+| Runner's joints drawn back onto the close shot | 2.6 cm off, typically |
+| Ball marks hidden from the program, then predicted | Half within 0.5 cm, 9 in 10 within 3.8 cm |
+| Front of the ball when the arm hits the pylon | 11 cm short to 21 cm past the goal line, 9 times out of 10 by the program's own estimate |
+| How much the pylon matters | Solved without that contact, the ball moves about 30 cm |
+
+Both shots were taken from the same press box. Seen from the pylon they are about 1 degree apart, so the second adds almost nothing. A camera along the goal line would shrink the range the most.
+
+**Plays with more cameras.** A real broadcast dive was rebuilt from four camera angles. That footage isn't mine to share, so it isn't shown. The other three plays are computer-drawn with that runner's measured motion, and filmed by three pretend cameras. Their true distances are known. They are clean drawings with one runner, so they are easier than a broadcast. The program was given only the finished clips and a few marks on the field and the ball.
 
 | Play | The call | Shoe to sideline, measured | Shoe to sideline, true | Ball, measured | Ball, true | Typical ball error | Typical joint error |
 |---|---|---|---|---|---|---|---|
-| Real broadcast play | Undetermined | 8 ± 18 cm inside | Not known | 2.10 ± 0.39 m to the goal line | Not known | Not known | Not known |
+| Real dive, four cameras | Undetermined | 11 ± 15 cm inside | Not known | 2.12 ± 0.58 m to the goal line | Not known | Not known | Not known |
 | Reach close to the pylon | Touchdown | 26 ± 9 cm inside | 24 cm inside | 9 ± 9 cm to the pylon | 10 cm | 1.7 cm | 5.9 cm |
 | Reach well inside the pylon | Touchdown | 70 ± 8 cm inside | 69 cm inside | 19 ± 12 cm to the pylon | 20 cm | 2.0 cm | 5.5 cm |
 | Foot down near the sideline | No touchdown | 26 ± 9 cm over | 27 cm over | 2.18 ± 0.34 m to the goal line | 2.34 m | 1.9 cm | 5.6 cm |
 
-Each ± reaches across all the repeated rebuilds, 64 for the real play and 63 for the others. All three staged calls match the true answer. The errors count what two or more cameras saw. Nobody measured the real play, so its true distances are not known.
+Each ± reaches across all the repeated rebuilds, 64 for the real play and 63 for the others. All three staged calls match the true answer. The errors count what two or more cameras saw.
+
+In the real dive, the ball reached the goal line before anything touched down out of bounds in all 64 rebuilds. The nearest step was inside the sideline in 61 of 64 rebuilds, from 4 cm out to 26 cm in. The call is still "undetermined", because in 36 of 64 rebuilds a foot near the sideline was out of sight long enough to have touched the ground.
 
 **Simulated dives.** The true answer is known because the dives are computer-made, so these are best cases.
 
@@ -105,27 +116,16 @@ Each ± reaches across all the repeated rebuilds, 64 for the real play and 63 fo
 | 90 where a foot taps out of bounds while hidden from every camera, for 1 to 5 frames | No touchdown | **0 called a touchdown** |
 | 40 clean touchdowns, last step 20 to 32 cm inside, the one before 8 to 35 cm | Touchdown | **31 called**, 9 undetermined |
 
-**The real dive.** Its call is "undetermined": the ball reached the pylon in time in every rebuild, but the nearest step was too close to the sideline to be sure. Its measured positions are in [data/real-dive.json](data/real-dive.json). Nobody knows the true answer, so these only show how well the cameras agree.
+Still open:
 
-| Question | Result |
-|---|---|
-| Do the cameras agree on the ball? | Sight lines miss each other by 1 to 2.5 cm |
-| Do they agree on the ball carrier's joints? | Typically within 3 to 5 cm; 8 cm for the low camera at the far end |
-| How much of the ball carrier did two or more cameras see? | 49% of joint positions. The rest are shown in faded gray |
-| Did the ball reach the pylon before anything landed out? | Yes in 64 of 64 rebuilds, by 76 to 113 ms |
-| Was the step nearest the sideline inside it? | In 58 of 64 rebuilds, from 9 cm out to 26 cm in |
-| Could a foot have touched out while no camera saw it? | Can't be ruled out in 25 of 64 rebuilds. The left foot is unseen for about 2.6 frames, two strides before the dive. It is about a meter inside, so this is probably needless caution |
-| A real play with a surveyed answer | **Not tested** |
-
-- **The call covers only the part of the run the cameras saw**: the ball, every step in view and the first touch out of bounds. If a runner near the sideline has a foot that no camera sees for 1.5 frames (50 ms) or more, or that stops too briefly to judge, that counts as doubt, never as "in".
-- **A shorter tap can still be missed.** In 24 more dives, with gaps under 1.5 frames, one 17 ms tap out of bounds was called a touchdown.
+- **No real play with a surveyed answer has been tested.**
+- The page shows the runner, the nearest defender and the closest official. The others on the field are not rebuilt.
+- The call covers only the part of the run the cameras saw. If a runner near the sideline has a foot that no camera sees for 1.5 frames (50 ms) or more, that counts as doubt, never as "in". A shorter tap can still be missed: in 24 more simulated dives, one 17 ms tap out of bounds was called a touchdown.
 - The call does not judge whether the ball was held firmly, or any foul.
 - Agreement between cameras is not proof. A mistake shared by all of them would not show up.
-- In the distant shots, ball and glove are one blob. Its middle trails the front of the ball by up to about 10 cm. The disturbed rebuilds include that doubt.
-- I changed how steps are measured and which ones count, and the number of rebuilds, after seeing results. The share that must agree stayed at 95%. The [build log](BUILD_LOG.md) has the results before and after.
-- The way the ball points is drawn, not measured. So are the pylon's fall, fingers and faces.
-- Only plays at a goal-line corner work, because finding the cameras relies on the pylon and the lines around it.
-- Marking the field and the ball is still done by hand. Some settings fit this play only, such as the colors used to find the ball and the area where the TV graphics sit.
+- While the ball is under the runner, its place is worked out from before and after.
+- Fingers, faces and the pylon's fall are drawn, not measured.
+- Only plays at a goal-line corner have been tried, plus one catch at a sideline. Marking the field and the ball is still done by hand.
 
 [More results](docs/results.md): simulated passes, and why some dives stayed undetermined.
 
@@ -135,10 +135,10 @@ Four camera angles of one dive wouldn't line up, by as much as 40 cm, and the re
 
 ## Credits
 
-**Built here:** finding the cameras, following them, lining up the clocks, the 3D solver, the call and the replay page.
+**Built here:** finding the cameras, following them, lining up the clocks, the 3D solver, the ball's outline, the call and the replay page.
 
-**Built on:** [RTMPose and YOLOX](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose) to find people and joints, [three.js](https://threejs.org) to draw, [MakeHuman](https://github.com/makehumancommunity/makehuman) for the player figure, a CC BY helmet from Poly Pizza, and NumPy, SciPy, OpenCV, ONNX Runtime and Matplotlib. [CREDITS.md](CREDITS.md) lists every author and license.
+**Built on:** [RTMPose and YOLOX](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose) to find people and joints, [three.js](https://threejs.org) to draw, [MakeHuman](https://github.com/makehumancommunity/makehuman) for the player figure, a CC BY helmet from Poly Pizza, and NumPy, SciPy, OpenCV, ONNX Runtime and Matplotlib. The footage is from [a game film](https://www.youtube.com/watch?v=xRqY7gsTHyo) by Stevenson University Athletics, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), cut, cropped and drawn on. [CREDITS.md](CREDITS.md) lists every author and license.
 
-This is a personal project, not affiliated with or endorsed by the NFL, its teams or any broadcaster.
+This is a personal project, not affiliated with or endorsed by the schools shown, the NFL, its teams or any broadcaster.
 
-[MIT](LICENSE) © 2026 Darioush Clapp
+[MIT](LICENSE) © 2026 Darioush Clapp, except the footage and what is made from it.
