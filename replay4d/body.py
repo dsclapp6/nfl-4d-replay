@@ -294,9 +294,11 @@ def carrier_rows(s, d):
     return rows
 
 
-def others(shots, timing, data, taken, t):
+def others(shots, timing, data, taken, t, named=()):
     """Link the remaining tracks between cameras by where their feet are. Returns [{shot: row indices}],
-    only people that two cameras agree on."""
+    only people that two cameras agree on. named: [{shot: person id}] linked by hand, which come first."""
+    named = [{s.name: np.flatnonzero(data[s.name]["person"] == who[s.name]) for s in shots if s.name in who} for who in named]
+    taken = {s.name: {**taken[s.name], **{("named", i): i for g in named for i in g.get(s.name, ())}} for s in shots}
     feet = [J[n] for n in ("ankle_l", "ankle_r", "heel_l", "heel_r")]
     tracks = []
     for s in shots:
@@ -322,7 +324,7 @@ def others(shots, timing, data, taken, t):
         hits = [g for g in groups if any(e is a or e is b for e in g)]
         merged = [a, b] + [e for g in hits for e in g if e is not a and e is not b]
         groups = [g for g in groups if not any(g is h for h in hits)] + [merged]
-    return [{name: np.concatenate([e[1] for e in g if e[0] == name]) for name in {e[0] for e in g}} for g in groups]
+    return named + [{name: np.concatenate([e[1] for e in g if e[0] == name]) for name in {e[0] for e in g}} for g in groups]
 
 
 def weights(kp, score, size):
@@ -397,7 +399,10 @@ def summary(name, shots, views, timing, t, X):
 
 
 def build(path, finder=None):
-    shots = sync.load(path)
+    """play.json may add "players": [{shot: person id}], people linked between cameras by hand, and "clocks": "fixed" when
+    outline.py has already timed the shots on the ball."""
+    shots, play = sync.load(path), video.read_play(path)
+    settle = settle_clocks if play.get("clocks") != "fixed" else lambda shots, ball, body, timing, t, rounds=2: timing
     folder = Path(path).parent
     timing = sync.load_clocks(folder / "sync.json")
     live = [timing[s.name].live(s.frames[[0, -1]]) for s in shots]
@@ -407,8 +412,8 @@ def build(path, finder=None):
     ball = Views(shots, {s.name: (s.frames, s.uv[:, None], np.ones((len(s.frames), 1))) for s in shots})
     first = as_views(shots, data, {k: list(v.values()) for k, v in taken.items()})
     unswap(first, timing, t, solve(first, timing, t, N, True))
-    timing = settle_clocks(shots, ball, first, timing, t)
-    groups = [{k: list(v.values()) for k, v in taken.items()}] + others(shots, timing, data, taken, t)
+    timing = settle(shots, ball, first, timing, t)
+    groups = [{k: list(v.values()) for k, v in taken.items()}] + others(shots, timing, data, taken, t, play.get("players", ()))
     finder = finder or people.Finder()
     films = {s.name: video.read_all(s.video) for s in shots}
     views, Xs = [], []
@@ -423,7 +428,7 @@ def build(path, finder=None):
         unswap(v, timing, t, X)
         views.append(v)
         Xs.append(solve(v, timing, t, N, True, X=X))
-    timing = settle_clocks(shots, ball, views[0], timing, t, rounds=1)
+    timing = settle(shots, ball, views[0], timing, t, rounds=1)
     Xb = solve(ball, timing, t, 1, False)
     Xs = [solve(v, timing, t, N, True, X=X, rounds=6) for v, X in zip(views, Xs)]
     summary("ball", shots, ball, timing, t, Xb)

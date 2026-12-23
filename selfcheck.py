@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 import numpy as np
-from replay4d import body, build, calib, call, corner, drawn, export, geom, people, split, sync, synthetic, track
+from replay4d import body, build, calib, call, corner, drawn, export, geom, outline, people, split, sync, synthetic, track
 from replay4d.people import J, JOINTS
 
 cams = [geom.look_at(C, tgt, f) for _, C, tgt, f in synthetic.RIG]
@@ -260,7 +260,7 @@ assert not stepping(162, 163, skim=-0.05)["doubts"]                             
 for dark, doubt in (0.8, False), (2, True):                                                  # two frames hide a tap; the time between two pictures is no doubt
     assert bool(stepping(100, 101, 162, dark=dark)["doubts"]) == doubt, dark
 #    Disturbed rebuilds: the named camera really is left out, and sight lines and clocks move by about what is claimed.
-play = dict(shots=shots, timing=timing, t=times, Xb=X[:, :1], Xs=[X], views=[body.Views(shots, seen)],
+play = dict(box=call.BOX, fit=None, shots=shots, timing=timing, t=times, Xb=X[:, :1], Xs=[X], views=[body.Views(shots, seen)],
             ball=body.Views(shots, {k: (f, uv[:, :1], w[:, :1]) for k, (f, uv, w) in seen.items()}))
 solve, fed = body.solve, []
 body.solve = lambda views, clocks, t, n, skeleton, **_: (fed.append((views.seen, clocks)), np.zeros((len(t), n, 3)))[1]
@@ -288,6 +288,32 @@ when, how, _ = call.ball_scores(times, B, known)
 assert how == "plane" and abs(when - 170) < 0.05, (how, when)
 B[:, 1:] = -0.05, 0.5
 assert call.ball_scores(times, B, known)[1] == "pylon"
+
+#    The ball's true outline (outline.py): its drawn edge is the edge of its surface, seen from close by, and a tilted ball
+#    reaches the goal line with whatever part of it comes first.
+P = geom.P_of(*geom.look_at((9, 6, 2.0), (0, 0, 0.5), 6000, (1280, 720)))
+tilt = np.array([[0.6, -0.4]])
+a = outline.axis(tilt)[0]
+side, up = np.linalg.svd(a[None])[2][1:]
+turn = np.linspace(0, 2 * np.pi, 200)
+skin = np.concatenate([[0.1, 0.0, 0.5] + z * a + w * (np.cos(turn)[:, None] * side + np.sin(turn)[:, None] * up)
+                       for z, w in zip(np.interp(np.linspace(0, 32, 400), range(33), outline.SLICE), np.interp(np.linspace(0, 32, 400), range(33), outline.RADIUS))])
+N = outline.normals(32)
+far, points = outline.edge(P[None], np.array([[0.1, 0, 0.5]]), a[None], N)
+assert np.abs(far[0] - (geom.project(P, skin)[0] @ N.T).max(0)).max() < 1.2, "px, of a ball 140 px long"
+assert np.abs((points[0] * N).sum(1) - far[0]).max() < 0.1
+assert abs(outline.reach(a[None], [1, 0, 0])[0] - (skin[:, 0] - 0.1).max()) < 0.001
+tilted = np.c_[0.1 * (170 - times), np.full(len(times), 0.3), np.full(len(times), 0.6), np.tile(tilt, (len(times), 1))]
+assert abs(call.ball_scores(times, tilted, known)[0] - (170 - (skin[:, 0] - 0.1).max() / 0.1)) < 0.05
+gap = call.pylon_gap(np.array([[0.3, -0.05, 0.3, 0, 0]]))[0]                   # pointing at the pylon, 30 cm from it
+assert abs(gap - (0.3 - outline.HALF)) < 0.01, gap
+flat = np.zeros((60, 60, 3), np.float32)
+flat[..., 0] = 1
+flat[20:40, 20:40] = 0, 1, 0                                                   # leather, with half of its right edge under a glove
+flat[20:30, 36:40] = 0, 0, 1
+off = outline.look(flat, np.zeros(2), np.array([[41.0, 35], [41, 25], [30, 18]]), np.array([[1.0, 0], [1, 0], [0, -1]]), 20, 5)
+assert abs(off[0] + 1.5) < 0.1 and np.isnan(off[1]) and abs(off[2] + 1.5) < 0.1, off
+
 X = np.tile(pose + [0, 1, 1.0], (len(times), 1, 1))
 X[:, J["wrist_l"], 1] = -0.3
 X[:, J["wrist_l"], 2] = 0.05 + 0.1 * (174 - times)

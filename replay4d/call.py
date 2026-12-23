@@ -12,16 +12,17 @@ every camera, click and clock disturbed by as much as they are known to be off. 
 nearly every run agrees; otherwise it stays "undetermined".
 Only the part of the run the cameras saw is judged. A foot they lost near the sideline counts as doubt.
 
-Needs what body.py needs, plus bodies.npz. Saves <play folder>/call.json.
+Needs what body.py needs, plus bodies.npz. Uses the ball's true outline when outline.py has run. Saves <play folder>/call.json.
 """
 import json
 import sys
 from pathlib import Path
 import numpy as np
-from replay4d import body, corner, people, sync, video
+from replay4d import body, corner, outline, people, place, sync, video
 from replay4d.people import J, JOINTS
 
 BALL = np.array([0.085, 0.14])      # m: half width and half length of a ball
+BOX = (np.array([-corner.PYLON, -corner.PYLON, 0]), np.array([0, 0, corner.PYLON_H]))      # the pylon where the rulebook puts it
 NOISE_RUNS = 60        # with a few, a close call comes down to luck
 CAMERA_OFF = 0.03      # m: a camera's whole picture can be this far off near the pylon (marks vs. other cameras)
 GLOVE = 0.10           # m: far cameras see glove and ball as one blob, whose middle trails the ball by up to this
@@ -48,20 +49,28 @@ def first(t, below):
     return None if not len(i) else float(t[i[0]] + (t[i[0] + 1] - t[i[0]]) * below[i[0]] / (below[i[0]] - below[i[0] + 1]))
 
 
-def reaches(t, B, known):
+def front(B):
+    """How far the ball's front is from the goal line. B (n, 3): middles, or (n, 5): middles and tilt from outline.py."""
+    return B[:, 0] - (outline.reach(outline.axis(B[:, 3:]), [1, 0, 0]) if B.shape[1] == 5 else BALL[0])
+
+
+def reaches(t, B, known, box=BOX):
     """{"pylon": moment, "plane": moment} the ball first touches each, for the time the ball is in view."""
     if not known.any():
         return {}
     fine = np.arange(t[known][0], t[known][-1], 0.02)
-    at = np.stack([np.interp(fine, t, B[:, k]) for k in range(3)], 1)
-    found = dict(pylon=first(fine, pylon_gap(at)),
-                 plane=first(fine, np.where(at[:, 1] > -corner.PYLON, at[:, 0] - BALL[0], 1.0)))
+    at = np.stack([np.interp(fine, t, v) for v in B.T], 1)
+    found = dict(pylon=first(fine, pylon_gap(at, box)),
+                 plane=first(fine, np.where(at[:, 1] > box[0][1], front(at), 1.0)))
     return {k: v for k, v in found.items() if v is not None}
 
 
-def pylon_gap(at):
-    """How far the ball's surface is from the pylon, for ball centers (n, 3)."""
-    return np.linalg.norm(at - np.clip(at, [-corner.PYLON, -corner.PYLON, 0], [0, 0, corner.PYLON_H]), axis=1) - BALL.mean()
+def pylon_gap(at, box=BOX):
+    """How far the ball's surface is from the pylon, for ball middles (n, 3), or middles and tilt (n, 5)."""
+    if at.shape[1] == 3:
+        return np.linalg.norm(at - np.clip(at, *box), axis=1) - BALL.mean()
+    spine = at[:, None, :3] + outline.SLICE[:, None] * outline.axis(at[:, 3:])[:, None]
+    return (np.linalg.norm(spine - np.clip(spine, *box), axis=2) - outline.INNER).min(1)
 
 
 def knocked(t, B, known, X):
@@ -75,13 +84,13 @@ def knocked(t, B, known, X):
     return first(fine, gap)
 
 
-def ball_scores(t, B, known):
+def ball_scores(t, B, known, box=BOX):
     """(moment, how, ball center): pylon touch or goal-line plane between the pylons, whichever is first."""
-    found = reaches(t, B, known)
+    found = reaches(t, B, known, box)
     if not found:
         return None
     how = min(found, key=found.get)
-    return found[how], how, [float(np.interp(found[how], t, B[:, k])) for k in range(3)]
+    return found[how], how, [float(np.interp(found[how], t, v)) for v in B.T]
 
 
 def leaves_bounds(t, X, after):
@@ -152,18 +161,18 @@ def steps(t, X, before, views, timing, height=TOE_HEIGHT):
     return sorted(found), sorted(set(doubts))
 
 
-def events(t, B, known, X, views, timing, height=TOE_HEIGHT):
+def events(t, B, known, X, views, timing, height=TOE_HEIGHT, box=BOX):
     """What happened in one rebuild. `step` is the step that decides: the one nearest the sideline, or None. Two distances
     go with it: `short`, from the ball's front to the goal line as that shoe lands (least, most), and `wide`, from the ball to the
     pylon when it reaches the end zone."""
-    hit = ball_scores(t, B, known)
+    hit = ball_scores(t, B, known, box)
     if hit is None:
         return None
     found, doubts = steps(t, X, hit[0], views, timing, height)
     step = min(found, key=lambda s: s[2]) if found else None
     seen = step and known.any() and step[4] >= t[known][0]
-    return dict(ball=hit, step=step, steps=found, doubts=doubts, wide=max(0.0, float(pylon_gap(np.array([hit[2]]))[0])),
-                short=[float(x) - BALL[0] for x in np.interp(step[3:], t, B[:, 0])] if seen else None,
+    return dict(ball=hit, step=step, steps=found, doubts=doubts, wide=max(0.0, float(pylon_gap(np.array([hit[2]]), box)[0])),
+                short=front(np.stack([np.interp(step[3:], t, v) for v in B.T], 1)).tolist() if seen else None,
                 out=leaves_bounds(t, X, (found[-1][0] if found else t[0]) + 1.5))
 
 
@@ -193,7 +202,20 @@ def disturbed(r, seed=None, without=None):
     Xb = body.solve(views[0], timing, r["t"], 1, False, X=r["Xb"], rounds=4)
     X = body.solve(views[1], timing, r["t"], len(JOINTS), True, X=r["Xs"][0], rounds=5)
     height = TOE_HEIGHT + (rng.normal(0, TOE_OFF) if seed is not None else 0)
-    return events(r["t"], Xb[:, 0], body.count_seen(views[0], timing, r["t"], Xb)[:, 0] > 0, X, views[1], timing, height)
+    B, known = fitted_ball(r, rng if seed is not None else None) if r["fit"] else (Xb[:, 0], body.count_seen(views[0], timing, r["t"], Xb)[:, 0] > 0)
+    return events(r["t"], B, known, X, views[1], timing, height, r["box"])
+
+
+def fitted_ball(r, rng=None):
+    """Middles and tilt of the ball from outline.py at the solved moments, and where it was fitted. With rng, off as a whole
+    by one draw from the error it came with, which has room for a camera that is off."""
+    o, t = r["fit"], r["t"]
+    v = np.c_[o["ball"], o["tilt"]]
+    if rng is not None:
+        size, way = np.linalg.eigh(o["spread"])
+        root = way @ (np.sqrt(np.maximum(size, 0))[:, :, None] * way.transpose(0, 2, 1))
+        v = v + root @ rng.normal(size=5)
+    return np.stack([np.interp(t, o["t"], x) for x in v.T], 1), (t >= o["t"][2]) & (t <= o["t"][-3])
 
 
 def decide(runs):
@@ -217,7 +239,8 @@ def span(values):
 
 
 def judge(r):
-    main = events(r["t"], r["Xb"][:, 0], body.count_seen(r["ball"], r["timing"], r["t"], r["Xb"])[:, 0] > 0, r["Xs"][0], r["views"][0], r["timing"])
+    B, known = fitted_ball(r) if r["fit"] else (r["Xb"][:, 0], body.count_seen(r["ball"], r["timing"], r["t"], r["Xb"])[:, 0] > 0)
+    main = events(r["t"], B, known, r["Xs"][0], r["views"][0], r["timing"], box=r["box"])
     if main is None:
         return dict(verdict="undetermined", runs=0, reason="the ball never reaches the goal line in view")
     runs = [(f"without {s.name}", disturbed(r, without=s.name)) for s in r["shots"]]
@@ -248,7 +271,8 @@ def load_solution(path):
                                         for s in shots if f"obs{i}_{s.name}_f" in d}))
         Xs.append(d[f"p{i}"])
     ball = body.Views(shots, {s.name: (s.frames, s.uv[:, None], np.ones((len(s.frames), 1))) for s in shots})
-    return dict(shots=shots, timing=timing, t=d["t"], ball=ball, Xb=d["ball"][:, None], views=views, Xs=Xs)
+    box, fit = place.pylon(video.read_play(path)), folder / "outline.npz"
+    return dict(box=(box.min(0), box.max(0)), fit=video.read_arrays(fit) if fit.exists() else None, shots=shots, timing=timing, t=d["t"], ball=ball, Xb=d["ball"][:, None], views=views, Xs=Xs)
 
 
 def main(path):

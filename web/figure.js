@@ -89,12 +89,12 @@ export function shod(body) {
 }
 
 /** A player's number, white on black. */
-function digits() {
+function digits(text = '27') {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const g = c.getContext('2d');
   g.fillRect(0, 0, 256, 256); g.fillStyle = '#fff'; g.font = 'bold 250px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('27', 128, 140, 250);
+  g.fillText(text, 128, 140, 250);
   const map = new THREE.CanvasTexture(c);
   map.generateMipmaps = false; map.minFilter = THREE.LinearFilter;      // the number is cut off sharply at its frame, which would smear smaller copies
   return map;
@@ -115,7 +115,7 @@ function hems(joints, colors) {
 }
 
 export class Figure {
-  constructor(body, helmet, colors) {
+  constructor(body, helmet, colors, number) {
     this.names = body.bones;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(body.positions.map((x) => x / 1e4), 3));
@@ -130,7 +130,7 @@ export class Figure {
 
     this.guess = { value: new Float32Array(this.names.length) };
     const seams = hems(body.joints, colors);
-    this.materials = body.parts.map((part) => this.material(colors[part], part === 'shoe' ? 0.4 : part === 'skin' ? 0.6 : 0.85, part === 'jersey' ? 0.011 : part === 'pants' ? 0.006 : 0, part === 'jersey' && digits(), colors.number, seams[part] ?? ''));
+    this.materials = body.parts.map((part) => this.material(colors[part], part === 'shoe' ? 0.4 : part === 'skin' ? 0.6 : 0.85, part === 'jersey' ? 0.011 : part === 'pants' ? 0.006 : 0, part === 'jersey' && digits(number), colors.number, seams[part] ?? ''));
     this.mesh = new THREE.SkinnedMesh(g, this.materials);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = this.mesh.receiveShadow = true;

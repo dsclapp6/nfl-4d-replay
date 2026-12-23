@@ -109,7 +109,7 @@ def describe(r, c, ball_seen, seens, fps):
         there = np.flatnonzero(seen[:, [J["hip_l"], J["hip_r"], J["shoulder_l"], J["shoulder_r"]]].max(1) > 0)
         if i and stands(X[there][:, J["pelvis"]], np.ptp(t[there]) / fps):
             continue
-        people.append(dict(name="Ball carrier" if i == 0 else f"Player {len(people) + 1}", role="carrier" if i == 0 else "other",
+        people.append(dict(name="Ball carrier" if i == 0 else f"Player {len(people) + 1}", role="carrier" if i == 0 else "other", solved=i,
                            **{"from": int(there[0]), "to": int(there[-1])},
                            joints=np.round(1000 * X @ F).astype(int).ravel().tolist(), seen=seen.ravel().tolist()))
     return dict(t=[float(t[0]), float(t[0] + STEP)], n=len(t), zero=zero, fps=fps, side=int(F[1, 1]), offset=np.round(r["shots"][0].offset, 4).tolist(),

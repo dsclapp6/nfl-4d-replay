@@ -5,6 +5,7 @@ import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { Figure, JOINTS, shod } from './figure.js';
+import { buildBeam } from './beam.js';
 import { buildBall, buildField, buildLight, buildPylon, buildStands } from './field.js';
 
 const COLORS = { skin: '#8a5a3c', jersey: '#1d4a94', pants: '#c9ccd0', sock: '#e6e7e8', shoe: '#1b1c1e', glove: '#e9eaeb', helmet: '#1d4a94', number: '#f2f3f4' };
@@ -43,6 +44,8 @@ export async function makeReplay(canvas, { small = false } = {}) {
   const ball = buildBall();
   ball.name = 'ball';
   scene.add(ball);
+  const beam = buildBeam();
+  scene.add(beam);
 
   const controls = new OrbitControls(camera, canvas);
   Object.assign(controls, { enableDamping: true, maxPolarAngle: Math.PI / 2 - 0.02, minDistance: 1.2, maxDistance: 30, enablePan: false, enableZoom: false });
@@ -57,10 +60,10 @@ export async function makeReplay(canvas, { small = false } = {}) {
     if (set) { set.traverse((o) => { o.geometry?.dispose(); [o.material].flat().forEach((m) => m?.dispose()); }); set.removeFromParent(); }
     play = next;
     scene.add(set = new THREE.Group());
-    pylon = buildPylon(play.side);
+    pylon = buildPylon(play.side, play.pylon);
     set.add(buildField(play.offset, play.side, small), buildLight(small, play.side), buildStands(play.side), pylon);
     people = play.people.map((p) => {
-      const n = play.n, figure = new Figure(body, helmet, { ...COLORS, ...play.colors, ...p.colors }), path = new Float32Array(p.joints.length), guess = new Float32Array(p.seen.length);
+      const n = play.n, figure = new Figure(body, helmet, { ...COLORS, ...play.colors, ...p.colors }, p.number), path = new Float32Array(p.joints.length), guess = new Float32Array(p.seen.length);
       for (let i = 0; i < path.length; i += 3) { path[i] = p.joints[i] / 1000; path[i + 1] = p.joints[i + 2] / 1000; path[i + 2] = -p.joints[i + 1] / 1000; }
       for (let i = 0; i < guess.length; i++) {                  // averaged over a few moments, so a part fades instead of flickering
         let sum = 0, count = 0;
@@ -107,7 +110,9 @@ export async function makeReplay(canvas, { small = false } = {}) {
     return toe.setY(0.02);
   }
 
-  const between = (a, k, f, i) => a[k][i] * (1 - f) + a[k + 1][i] * f;
+  // Between two solved moments everything follows a smooth curve through the moments around them.
+  const curve = (p, q, r, s, f) => q + f / 2 * (r - p + f * (2 * p - 5 * q + 4 * r - s + f * (3 * (q - r) + s - p)));
+  const between = (a, k, f, i) => curve(a[Math.max(k - 1, 0)][i], a[k][i], a[k + 1][i], a[Math.min(k + 2, a.length - 1)][i], f);
   const moment = (a, k, f) => place([0, 1, 2].map((i) => between(a, k, f, i)));
 
   /** Puts everything where it was at one sample, which may fall between two solved moments. */
@@ -117,13 +122,15 @@ export async function makeReplay(canvas, { small = false } = {}) {
     spot.copy(moment(play.ball, k, f));
     people.forEach((p, who) => {
       const at = who ? here : clamp(here, p.from, p.to), k = Math.min(Math.floor(at), play.n - 2), f = at - k;
-      for (let i = 0; i < J3; i++) p.points[i] = p.path[k * J3 + i] * (1 - f) + p.path[(k + 1) * J3 + i] * f;
+      const before = J3 * Math.max(k - 1, 0), now = J3 * k, next = now + J3, after = J3 * Math.min(k + 2, play.n - 1);
+      for (let i = 0; i < J3; i++) p.points[i] = curve(p.path[before + i], p.path[now + i], p.path[next + i], p.path[after + i], f);
       for (let i = 0; i < JOINTS.length; i++) p.now[i] = p.guess[k * JOINTS.length + i] * (1 - f) + p.guess[(k + 1) * JOINTS.length + i] * f;
       let held = null;
       if (who === 0 && play.ballSeen[near]) {                   // a ball in the hand is drawn in the hand, a few cm from where it was measured
         const wrist = ['wrist_l', 'wrist_r'].map((n) => new THREE.Vector3().fromArray(p.points, 3 * JOINTS.indexOf(n))).sort((a, b) => a.distanceTo(spot) - b.distanceTo(spot))[0];
         const gap = wrist.distanceTo(spot);
-        if (gap < HELD) held = spot.sub(wrist).multiplyScalar(GRIP / Math.max(gap, 1e-3)).add(wrist).clone();
+        if (gap < HELD && play.ballAxis) held = spot.clone();     // its outline was fitted, so it stays exactly where it was seen
+        else if (gap < HELD) held = spot.sub(wrist).multiplyScalar(GRIP / Math.max(gap, 1e-3)).add(wrist).clone();
       }
       p.figure.pose(p.points, p.now, held);
       p.figure.fade(who ? clamp(Math.min(at - p.from, p.to - at) / 4 + 0.25, 0, 1) : Number(Math.abs(at - here) < 4));      // others fade in and out where the cameras pick them up and lose them; the runner holds still for the odd frame at either end
@@ -131,7 +138,10 @@ export async function makeReplay(canvas, { small = false } = {}) {
     ball.position.copy(spot);
     const j = people[0].figure.joints, side = j.wrist_l.distanceTo(spot) < j.wrist_r.distanceTo(spot) ? 'l' : 'r';
     const across = new THREE.Vector3().subVectors(j[`wrist_${side}`], j[`elbow_${side}`]).cross(new THREE.Vector3(0, 1, 0));
-    if (across.lengthSq() > 1e-4) ball.lookAt(spot.clone().add(across));
+    if (play.ballAxis) ball.lookAt(spot.clone().add(moment(play.ballAxis, k, f)));
+    else if (across.lengthSq() > 1e-4) ball.lookAt(spot.clone().add(across));
+    beam.visible = Boolean(play.ballAxis) && play.ballSeen[near] >= SURE;
+    if (beam.visible) beam.place(spot, moment(play.ballAxis, k, f).normalize());
     ball.traverse((o) => { if (o.isMesh) o.material.opacity = play.ballSeen[near] < SURE ? 0.5 : 1; });
     ball.visible = play.ballSeen[near] > 0;                     // never show a ball nobody saw
     if (trail) {
@@ -200,7 +210,7 @@ export async function makeReplay(canvas, { small = false } = {}) {
     return true;
   }
 
-  const api = { load, show, look, draw, resize, scene, camera, controls, renderer,
+  const api = { load, show, look, draw, resize, scene, camera, controls, renderer, beam, ball,
     get view() { return view; }, get people() { return people; }, get trail() { return trail; }, set footage(i) { footage = i; dirty = true; },
     /** The line that shows the deciding distance: on or off. */
     set measuring(on) { if (ruler) { ruler.visible = on; dirty = true; } },

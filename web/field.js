@@ -119,12 +119,13 @@ export function buildField(offset, side, light) {
   return field;
 }
 
-export function buildPylon(side) {
-  const hinge = new THREE.Group(), m = new THREE.Mesh(new THREE.BoxGeometry(PYLON, PYLON_H, PYLON), new THREE.MeshStandardMaterial({ color: '#ff5510', roughness: 0.6 }));
-  m.position.set(PYLON / 2, PYLON_H / 2, -side * PYLON / 2);
+/** at: [along the field, away from the sideline, height, width] in m, for a pylon that was measured a few cm off the rulebook's. */
+export function buildPylon(side, [x, y, h, w] = [0, 0, PYLON_H, PYLON]) {
+  const hinge = new THREE.Group(), m = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), new THREE.MeshStandardMaterial({ color: '#ff5510', roughness: 0.6 }));
+  m.position.set(w / 2, h / 2, -side * w / 2);
   m.castShadow = m.receiveShadow = true;
   hinge.add(m);
-  hinge.position.set(-PYLON, 0, side * PYLON);                  // it turns about the edge away from the field of play
+  hinge.position.set(x - w, 0, side * (w - y));                  // it turns about the edge away from the field of play
   return hinge;
 }
 
