@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 import numpy as np
-from replay4d import body, build, calib, call, corner, drawn, export, geom, outline, people, split, sync, synthetic, track
+from replay4d import body, build, calib, call, corner, drawn, export, geom, hidden, oneway, outline, people, split, sync, synthetic, track
 from replay4d.people import J, JOINTS
 
 cams = [geom.look_at(C, tgt, f) for _, C, tgt, f in synthetic.RIG]
@@ -418,6 +418,30 @@ build.run("sync", [], [], [])
 build.run("calib", [], ["selfcheck.py"], ["selfcheck.py"])
 assert ran == ["replay4d.sync"], ran
 
+#     A ball nobody holds follows gravity while no camera sees it: thrown past a player, lost from view for a quarter of a second.
+t = np.arange(40) / 30
+still = np.array([[0, 0, z] for z in np.linspace(0.05, 1.86, 26)])
+thrown = np.stack([-6 + 9 * t, 3 + 0 * t, 1.5 + 6 * t - 4.905 * t ** 2], 1)
+views = [np.repeat(geom.P_of(*geom.look_at(C, [0, 3, 2], 1500))[None], 40, 0) for C in ([2, -25, 6], [-28, 8, 5])]
+spots = [np.stack([geom.project(P[0], X[None])[0][0] for X in thrown]) for P in views]
+for uv in spots:
+    uv[14:22] = np.nan
+flying = hidden.track(t, views, np.tile(still, (40, 1, 1, 1)), np.full((40, 1, 26), 0.02), [(uv, np.ones(40), 2.0) for uv in spots], n=1500, paths=100, blocked=False)
+assert np.linalg.norm(hidden.best(flying.paths)[14:22] - thrown[14:22], axis=1).max() < 0.15, "a loose ball does not fly freely"
+
+#     One camera cannot tell how far away the ball is. oneway.py takes that from the hands, and must say so: with hands that are
+#     10 cm off along the line of sight, direction and tilt stay right and the truth lies inside the stated range.
+P = np.repeat(geom.P_of(*geom.look_at([45, -29, 17], [0, 0, 0.5], 9000, (1280, 720)))[None], 12, 0)
+t = np.arange(0, 6, body.STEP)
+c, a = np.stack([1 - 0.3 * t, 0.8 - 0.2 * t, 0.6 + 0 * t], 1), outline.axis(np.array([0.5, -0.3]))
+off = np.array([45, -29, 16.5]) / np.linalg.norm([45, -29, 16.5]) * 0.1
+rings = {str(f): oneway.ring(P[f], c[f], a)[[0, 15, 30, 50]].tolist() for f in range(12)}
+one = oneway.fit(P, t, dict(stripe=rings), t, c + off, tries=((0.3, -0.1),))
+miss = one["ball"] - c
+sight = off / 0.1
+assert np.linalg.norm(miss - (miss @ sight)[:, None] * sight, axis=1).max() < 0.03, "the ball leaves its line of sight"
+assert (np.abs(miss @ sight) < 1.645 * np.sqrt(np.einsum("i,nij,j->n", sight, one["spread"][:, :3, :3], sight))).all(), "the stated range is too short"
+
 #     The plays on the website: the staged ones are called as they were staged, the truth lies inside the range shown, and the ball
 #     stays in one hand. The tables on the page and in the README say what the results say.
 def about(r):
@@ -447,4 +471,4 @@ for file in published:
 
 print("selfcheck OK: triangulation, refinement, calibration, a pass slowed by air, corner calibration from marks, "
       "replay sync, bodies, disturbed rebuilds, the call, following a player, a drawn play through "
-      "shot cutting, cameras and ball, and the website's numbers at both corners")
+      "shot cutting, cameras and ball, loose balls, one-sided views, and the website's numbers at both corners")

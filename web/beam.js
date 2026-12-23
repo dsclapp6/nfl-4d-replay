@@ -18,6 +18,16 @@ export function rim(center, axis, out = Array.from({ length: N }, () => new THRE
   return out;
 }
 
+/** Pushes the outline out by how far the ball may be off along the ground: its rim swept over the ellipse of `range`,
+ *  [xx, xy, yy] in m^2 in field axes, already scaled to the share of the time it should hold. */
+export function widen(points, [xx, xy, yy], out) {
+  points.forEach((p, k) => {
+    const a = Math.cos(2 * Math.PI * k / N), b = -Math.sin(2 * Math.PI * k / N), x = xx * a + xy * b, y = xy * a + yy * b, size = Math.sqrt(Math.max(1e-12, a * x + b * y));
+    out[k].set(p.x + x / size, p.y, p.z - y / size);
+  });
+  return out;
+}
+
 export function buildBeam(color = '#ffd23e') {
   const beam = new THREE.Group(), points = rim(new THREE.Vector3(), new THREE.Vector3(1, 0, 0));
   const strip = (material) => {
@@ -37,9 +47,23 @@ export function buildBeam(color = '#ffd23e') {
   spot.geometry.setIndex(Array.from({ length: N - 2 }, (_, k) => [0, k + 2, k + 1]).flat());
   spot.frustumCulled = false;
   beam.add(spot);
+  const far = strip(new THREE.MeshBasicMaterial({ ...glow, opacity: 0.55 })), wide = spot.clone();
+  wide.geometry = spot.geometry.clone();
+  wide.material = new THREE.MeshBasicMaterial({ ...glow, opacity: 0.16 });
+  beam.add(wide);
+  const pushed = points.map((p) => p.clone());
   beam.points = points;
-  beam.place = (center, axis) => {
+  beam.place = (center, axis, range) => {
     rim(center, axis, points);
+    far.visible = wide.visible = Boolean(range);
+    if (range) {
+      const e = far.geometry.attributes.position, h = wide.geometry.attributes.position;
+      widen(points, range, pushed).forEach((p, k) => {
+        const x = Math.cos(2 * Math.PI * k / N) * LINE / 2, z = Math.sin(2 * Math.PI * k / N) * LINE / 2;
+        e.setXYZ(2 * k, p.x - x, FLOOR, p.z - z); e.setXYZ(2 * k + 1, p.x + x, FLOOR, p.z + z); h.setXYZ(k, p.x, FLOOR - 0.002, p.z);
+      });
+      e.needsUpdate = h.needsUpdate = true;
+    }
     const w = wall.geometry.attributes.position, l = line.geometry.attributes.position, s = spot.geometry.attributes.position;
     points.forEach((p, k) => {
       const x = Math.cos(2 * Math.PI * k / N) * LINE, z = Math.sin(2 * Math.PI * k / N) * LINE;

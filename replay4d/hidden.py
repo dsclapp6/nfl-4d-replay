@@ -38,6 +38,7 @@ PART = 0.06                                        # m: how far the middle of a 
 AGAIN = 0.4                                        # a sighting in full view partly repeats the last one's error; one of a half-hidden ball repeats it for TAU
 REST, KICK, CREEP = 4.0, 0.4, 0.012                 # a loose ball comes to rest in the pile, is knocked free (per s), and creeps this far a frame at rest, m
 SHAKE, STOP = 18.0, 0.25                           # loose: m/s^2 of pushes and kicks, and s until a pile stops it
+CLEAR, AIR, FASTEST = 0.05, 2.0, 30.0               # loose and this far from everybody (m) it only falls: m/s^2 of anything but gravity, and m/s at most
 AT = np.array([0.0, 0.0, 0.075])                   # a held ball's usual place in the forearm frame, before this play says otherwise
 
 # a body as rounded sticks: joint, joint, radius in m
@@ -193,8 +194,9 @@ class Result:
     clear: np.ndarray                               # (T, cameras) share of the ball each camera should see, averaged over the paths
 
 
-def track(t, cameras, X, sigma, sightings, seed=0, n=N, paths=PATHS, blocked=True, bodies=True, back=True):
-    """See the top of this file. blocked, bodies and back switch off one kind of evidence, to measure what it is worth."""
+def track(t, cameras, X, sigma, sightings, seed=0, n=N, paths=PATHS, blocked=True, bodies=True, back=True, drop=DROP):
+    """See the top of this file. blocked, bodies and back switch off one kind of evidence, to measure what it is worth.
+    drop: how often a held ball comes loose, per s; a pass that was just caught does so far more often than a carried ball."""
     rng = np.random.default_rng(seed)
     T, dt, once = len(t), float(np.median(np.diff(t))), float(np.median(np.diff(t))) / TAU
     O, A, S = holds(X, sigma)
@@ -230,9 +232,17 @@ def track(t, cameras, X, sigma, sightings, seed=0, n=N, paths=PATHS, blocked=Tru
         o = rest[h] + keep[k + 1, h][:, None] * (offset(k, h, x) - rest[h])
         return place(k + 1, h, o), drift[k + 1, h]
 
-    def loose(x, v):
-        w = v * np.exp(-dt / STOP) + np.where(x[:, 2:] > .13, [0, 0, -9.81 * dt], 0)
-        return w
+    def loose(k, x, v):
+        """Speed one frame later of a loose ball, and how far that may be off, m/s. In the air it only falls; against a body it is stopped and pushed."""
+        air = (inside(x, X[k], sigma[k])[1] > CLEAR if bodies else np.zeros(len(x), bool))[:, None]
+        v = np.where(np.linalg.norm(v, axis=1, keepdims=True) > np.where(air, FASTEST, 9), 0, v)
+        return v * np.where(air, 1, np.exp(-dt / STOP)) + np.where(x[:, 2:] > .13, [0, 0, -9.81 * dt], 0), np.where(air, AIR, SHAKE) * dt
+
+    speed, pinned = np.zeros((T, 3)), np.flatnonzero(np.isfinite(fix[:, 0]))      # as the cameras saw it, over the nearest five frames
+    for k in range(T):
+        near = pinned[np.abs(pinned - k) <= 2]
+        if len(near) > 1:
+            speed[k] = (fix[near[-1]] - fix[near[0]]) / (near[-1] - near[0]) / dt + [0, 0, -9.81 * dt * (k - (near[0] + near[-1]) / 2)]
 
     def grab(k, x):
         """Log chance of each hold taking a ball at x: near an arm or a chest."""
@@ -291,12 +301,12 @@ def track(t, cameras, X, sigma, sightings, seed=0, n=N, paths=PATHS, blocked=Tru
     x, _ = fresh(start, n)
     h, _ = choose(start, x)
     h = np.where(h == H, LOOSE, h)
-    v = np.zeros((n, 3))
+    v = speed[start] + rng.normal(size=(n, 3))
     views = [None] * T
     middle = fix[start]
     log = []                                        # (x, v, h, weight) per frame
     w = np.full(n, 1 / n)
-    fade = 1 - np.exp(-dt * np.array([DROP, PICK, SWITCH, PASS, REST, KICK]))
+    fade = 1 - np.exp(-dt * np.array([drop, PICK, SWITCH, PASS, REST, KICK]))
     for k in range(start, T):
         if k > start:
             pick = np.searchsorted(np.cumsum(w), (np.arange(n) + rng.random()) / n).clip(0, n - 1)
@@ -330,8 +340,8 @@ def track(t, cameras, X, sigma, sightings, seed=0, n=N, paths=PATHS, blocked=Tru
             a = np.flatnonzero(new == LYING)
             y[a], vel[a] = x[a] + rng.normal(size=(len(a), 3)) * CREEP, 0
             f = np.flatnonzero(is_free)
-            vf = np.where(np.linalg.norm(v[f], axis=1, keepdims=True) > 9, 0, v[f])
-            vel[f] = loose(x[f], vf) + rng.normal(size=(len(f), 3)) * SHAKE * dt
+            m, s = loose(before, x[f], v[f])
+            vel[f] = m + rng.normal(size=(len(f), 3)) * s
             y[f] = x[f] + vel[f] * dt
             y[:, 2] = np.maximum(y[:, 2], HALF[1] - .01)
             x, v, h = y, vel, new
@@ -340,7 +350,7 @@ def track(t, cameras, X, sigma, sightings, seed=0, n=N, paths=PATHS, blocked=Tru
             if z is not None:                       # some guesses come straight from the cameras, in case all others are wrong
                 m = len(z)
                 g, _ = choose(k, z)
-                x, v, h = np.r_[x[m:], z], np.r_[v[m:], np.zeros((m, 3))], np.r_[h[m:], np.where(g == H, rng.integers(-2, 0, m), g)]
+                x, v, h = np.r_[x[m:], z], np.r_[v[m:], speed[k] + rng.normal(size=(m, 3))], np.r_[h[m:], np.where(g == H, rng.integers(-2, 0, m), g)]
                 base = np.r_[np.zeros(n - m), np.log(LOST) + ROOM - q + np.log(n / m)]
             middle = np.median(x, 0)
         else:
@@ -377,12 +387,10 @@ def track(t, cameras, X, sigma, sightings, seed=0, n=N, paths=PATHS, blocked=Tru
                     p = np.where(h == LYING, 1 - fade[5], np.where(h == LOOSE, fade[4], fade[0] / 2))
                     like[row] += p * np.exp(-.5 * d2 / CREEP ** 2) / ((2 * np.pi) ** 1.5 * CREEP ** 3)
                 elif g == LOOSE:
-                    vf = np.where((h >= 0)[:, None], v, np.where(np.linalg.norm(v, axis=1, keepdims=True) > 9, 0, v))
-                    step = loose(x, vf) * dt
-                    s = SHAKE * dt * dt
+                    step, s = loose(k, x, v)
                     # the push that explains the next place must also explain the next speed; the place alone is softened
-                    d2 = ((xn[row][:, None] - x - step) ** 2).sum(2)
-                    s = max(s, .006)
+                    d2 = ((xn[row][:, None] - x - step * dt) ** 2).sum(2)
+                    s = np.maximum(s[:, 0] * dt, .006)
                     p = np.where(h == LOOSE, 1 - fade[4], np.where(h == LYING, fade[5], fade[0] / 2))
                     like[row] += p * np.exp(-.5 * d2 / s ** 2) / ((2 * np.pi) ** 1.5 * s ** 3)
                 else:

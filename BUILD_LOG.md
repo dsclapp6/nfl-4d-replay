@@ -211,11 +211,25 @@ One early version put a camera 150 m away, outside the stadium. The picture matc
 
 A film for each camera now shows the original with the lines, joints and ball drawn on it. It then wipes to the 3D play, drawn from the same camera on the same frame, lets go of the camera and flies around the play. A beam runs straight down from the ball's outline to the grass, with its distance from the lines given as a range. When the ball reaches the goal line, it is 6 to 12 cm past the inside edge of the sideline and still in the air.
 
-These films contain broadcast footage, so they stay on my computer.
+These films contain broadcast footage, so they aren't published.
 
 ### Looking for a play I can show
 
 The page needs a real clip with at least two angles of the same close play, and a license that allows sharing it. Most football online fails the second test, and most of what passes has one angle. Two clips came close. One is a dive at the pylon, but both cameras stand on the same side. The other is a one-handed catch at the sideline, seen from the press box and from behind the end zone, about 90 degrees apart. That one is next.
+
+### A dive filmed from one side
+
+The dive I can show was filmed twice, from the same press box. Seen from the pylon, the two cameras are about 1 degree apart, so crossing their lines of sight says almost nothing about distance. The ball could be off by a meter toward the goal line.
+
+One close view still says a lot. It shows the ball's direction and tilt to about half a centimeter. The missing distance comes from what the runner touches: a shoe planted on the turf, a forearm that hits the pylon, an elbow that lands. I tested how much the pylon matters by solving the play without it, and the ball moved about 30 cm. So the range on the grass is long along the line of sight, and longer still away from that moment.
+
+When the arm hits the pylon, the front of the ball is somewhere between 22 cm past the goal line and 17 cm short of it. The clip can't settle where the ball was at that moment.
+
+I also hid a third of the ball marks at a time and predicted them from the rest. Half of the predictions were within 0.5 cm in the picture, and 9 out of 10 within 3.8 cm. The worst came at the ends of the clip.
+
+### A ball nobody holds
+
+My test catches were wrong in a telling way. When a ball popped out of the hands, the estimate lost it by meters, because it treated a flying ball like one stuck in a pile. Now a loose ball away from everybody only falls. In simulated catches with made-up errors, the hidden ball is off by about 3 cm in half of the frames, against 10 cm for a straight line between sightings. The stated 90% range holds the truth 87% of the time overall, but only 77% while the ball is in the air. Those are simulations and say nothing about real film.
 
 ### Was it a touchdown? (still open)
 

@@ -10,7 +10,6 @@ import { buildBall, buildField, buildLight, buildPylon, buildStands } from './fi
 
 const COLORS = { skin: '#8a5a3c', jersey: '#1d4a94', pants: '#c9ccd0', sock: '#e6e7e8', shoe: '#1b1c1e', glove: '#e9eaeb', helmet: '#1d4a94', number: '#f2f3f4' };
 const J3 = JOINTS.length * 3, HIP = 3 * JOINTS.indexOf('pelvis');
-const SURE = 2;                                                 // cameras that must have seen a thing for it to count as measured
 const GRIP = 0.155, HELD = 0.32;                                // m from the wrist to the middle of a held ball, and how near a measured ball counts as held
 const SOLE = 0.02;                                              // m of shoe beyond the toe joint, as in call.py
 const PYLON = [0.1016, 0.4572];                                 // m: how wide and how tall the pylon is
@@ -51,6 +50,7 @@ export async function makeReplay(canvas, { small = false } = {}) {
   Object.assign(controls, { enableDamping: true, maxPolarAngle: Math.PI / 2 - 0.02, minDistance: 1.2, maxDistance: 30, enablePan: false, enableZoom: false });
   canvas.style.touchAction = 'pan-y';                           // a sideways drag turns the replay, an upward one scrolls the page
 
+  let sure = 2;                                                 // cameras that must have seen a thing for it to count as measured. A play filmed from one side only says 1
   let play, set, people = [], pylon, trail, plane, ruler, view = 'free', at = 0, dirty = true, glide = null, footage = 0;
   controls.addEventListener('change', () => { dirty = true; });
   controls.addEventListener('start', () => { if (view !== 'free') { view = 'free'; glide = null; api.onview?.('free'); } });
@@ -59,22 +59,23 @@ export async function makeReplay(canvas, { small = false } = {}) {
   function load(next) {
     if (set) { set.traverse((o) => { o.geometry?.dispose(); [o.material].flat().forEach((m) => m?.dispose()); }); set.removeFromParent(); }
     play = next;
+    sure = play.sure ?? 2;
     scene.add(set = new THREE.Group());
     pylon = buildPylon(play.side, play.pylon);
-    set.add(buildField(play.offset, play.side, small), buildLight(small, play.side), buildStands(play.side), pylon);
+    set.add(buildField(play.offset, play.side, small, play.field), buildLight(small, play.side, play.field?.cloudy), buildStands(play.side), pylon);
     people = play.people.map((p) => {
       const n = play.n, figure = new Figure(body, helmet, { ...COLORS, ...play.colors, ...p.colors }, p.number), path = new Float32Array(p.joints.length), guess = new Float32Array(p.seen.length);
       for (let i = 0; i < path.length; i += 3) { path[i] = p.joints[i] / 1000; path[i + 1] = p.joints[i + 2] / 1000; path[i + 2] = -p.joints[i + 1] / 1000; }
       for (let i = 0; i < guess.length; i++) {                  // averaged over a few moments, so a part fades instead of flickering
         let sum = 0, count = 0;
-        for (let q = i - 5 * JOINTS.length; q <= i + 5 * JOINTS.length; q += JOINTS.length) if (q >= 0 && q < n * JOINTS.length) { sum += p.seen[q] < SURE; count++; }
+        for (let q = i - 5 * JOINTS.length; q <= i + 5 * JOINTS.length; q += JOINTS.length) if (q >= 0 && q < n * JOINTS.length) { sum += p.seen[q] < sure; count++; }
         guess[i] = sum / count;
       }
       set.add(figure.mesh);
       return { ...p, figure, path, guess, points: new Float32Array(J3), now: new Float32Array(JOINTS.length) };
     });
     // The ball's measured path, and the upright plane over the goal line that it has to reach.
-    const known = play.ball.map((p, i) => [place(p), i]).filter(([, i]) => play.ballSeen[i] >= SURE);
+    const known = play.ball.map((p, i) => [place(p), i]).filter(([, i]) => play.ballSeen[i] >= sure);
     trail = null;
     if (known.length > 3) {
       const curve = new THREE.CatmullRomCurve3(known.map(([p]) => p)), far = curve.getLengths(known.length - 1);
@@ -140,9 +141,9 @@ export async function makeReplay(canvas, { small = false } = {}) {
     const across = new THREE.Vector3().subVectors(j[`wrist_${side}`], j[`elbow_${side}`]).cross(new THREE.Vector3(0, 1, 0));
     if (play.ballAxis) ball.lookAt(spot.clone().add(moment(play.ballAxis, k, f)));
     else if (across.lengthSq() > 1e-4) ball.lookAt(spot.clone().add(across));
-    beam.visible = Boolean(play.ballAxis) && play.ballSeen[near] >= SURE;
-    if (beam.visible) beam.place(spot, moment(play.ballAxis, k, f).normalize());
-    ball.traverse((o) => { if (o.isMesh) o.material.opacity = play.ballSeen[near] < SURE ? 0.5 : 1; });
+    beam.visible = Boolean(play.ballAxis) && play.ballSeen[near] >= sure;
+    if (beam.visible) beam.place(spot, moment(play.ballAxis, k, f).normalize(), play.ballRange?.[near]);
+    ball.traverse((o) => { if (o.isMesh) o.material.opacity = play.ballSeen[near] < sure ? 0.5 : 1; });
     ball.visible = play.ballSeen[near] > 0;                     // never show a ball nobody saw
     if (trail) {
       const i = trail.known.findLastIndex(([m]) => m <= at);

@@ -6,8 +6,13 @@ import * as THREE from './vendor/three.module.js';
 export const YD = 0.9144, IN = 0.0254, PYLON = 4 * IN, PYLON_H = 18 * IN;
 const WIDTH = 160 / 3 * YD;
 
+/** How this field is painted, in m. A play may bring its own, since schools paint what they like: `lines` are extra stripes
+ *  for other sports, [x from, x to, y from, y to, [red, green, blue]]. */
+const RULEBOOK = { border: 1.83, end: 1.83, goal: 0.2032, mark: 0.61, hash: 21.56, numbers: 39 * 12 * IN, bands: true, turf: [0.064, 0.130, 0.037], cloudy: false, lines: [] };
+
 // Grass and paint as one function of the spot on the ground, so the flat turf and the blades standing on it always match.
-const GROUND = `
+const f4 = (v) => v.toFixed(4);
+const painted = ({ border, end, goal, mark, hash, bands, turf, lines }) => `
 uniform vec2 marks;                                  // where the yard lines start: shift along the field, gap from the sideline
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
@@ -18,26 +23,28 @@ float box(vec2 p, vec4 r, float e) {                 // r: x0, x1, y0, y1. e: ho
   vec2 c = clamp((min(p - r.xz, r.yw - p)) / e + 0.5, 0.0, 1.0);
   return c.x * c.y;
 }
-float paint(vec2 p, float e) {
-  const float W = ${WIDTH.toFixed(4)}, YD = 0.9144, B = 1.83, END = 91.44;
+vec4 paint(vec2 p, float e) {                         // color, and how much of it is left
+  const float W = ${f4(WIDTH)}, YD = 0.9144, B = ${f4(border)}, E = ${f4(end)}, G = ${f4(goal)}, END = 91.44;
+  vec3 color = vec3(0.72, 0.73, 0.70);
   float a = box(p, vec4(-9.144 - B, END + 9.144 + B, -B, 0), e);
   a = max(a, box(p, vec4(-9.144 - B, END + 9.144 + B, W, W + B), e));
-  a = max(a, box(p, vec4(-9.144 - B, -9.144, 0, W), e));
-  a = max(a, box(p, vec4(END + 9.144, END + 9.144 + B, 0, W), e));
-  a = max(a, box(p, vec4(-0.2032, 0, 0, W), e));
-  a = max(a, box(p, vec4(END, END + 0.2032, 0, W), e));
+  a = max(a, box(p, vec4(-9.144 - E, -9.144, 0, W), e));
+  a = max(a, box(p, vec4(END + 9.144, END + 9.144 + E, 0, W), e));
+  a = max(a, box(p, vec4(-G, 0, 0, W), e));
+  a = max(a, box(p, vec4(END, END + G, 0, W), e));
   float k = floor((p.x - marks.x) / YD + 0.5), x = p.x - marks.x - k * YD;
   if (k > 0.5 && k < 99.5) {
     vec2 q = vec2(x, p.y);
     if (mod(k + 0.5, 5.0) < 1.0) a = max(a, box(q, vec4(-0.0508, 0.0508, marks.y, W), e));
-    else a = max(a, max(box(q, vec4(-0.0508, 0.0508, marks.y, marks.y + 0.61), e), box(q, vec4(-0.0508, 0.0508, 21.56, 22.17), e)));
+    else a = max(a, max(box(q, vec4(-0.0508, 0.0508, marks.y, marks.y + ${f4(mark)}), e), box(q, vec4(-0.0508, 0.0508, ${f4(hash)}, ${f4(hash + mark)}), e)));
   }
-  return a * (0.8 + 0.2 * noise(p * 23.0)) * smoothstep(0.02, 0.4, 0.25 + noise(p * 61.0));      // worn by boots
+  ${lines.map(([x0, x1, y0, y1, c]) => `{ float b = box(p, vec4(${[x0, x1, y0, y1].map(f4)}), e) * (1.0 - a); color = mix(color, vec3(${c.map(f4)}), b / max(a + b, 1e-4)); a += b; }`).join('\n  ')}
+  return vec4(color, a * (0.8 + 0.2 * noise(p * 23.0)) * smoothstep(0.02, 0.4, 0.25 + noise(p * 61.0)));      // worn by boots
 }
 vec3 grass(vec2 p) {
-  float band = smoothstep(-0.03, 0.03, sin(p.x * 3.14159265 / 4.572));
+  float band = ${bands ? 'smoothstep(-0.03, 0.03, sin(p.x * 3.14159265 / 4.572))' : '0.5'};
   float patches = noise(p * 0.7) * 0.5 + noise(p * 3.1) * 0.5;
-  return mix(vec3(0.050, 0.110, 0.030), vec3(0.078, 0.150, 0.044), band) * (0.78 + 0.44 * patches);
+  return vec3(${turf.map(f4)}) * mix(0.82, 1.18, band) * (0.78 + 0.44 * patches);
 }
 `;
 
@@ -50,14 +57,15 @@ function grounded(material, offset, edit) {
   return material;
 }
 
-function ground(offset, side) {
+function ground(offset, side, glsl) {
   const m = grounded(new THREE.MeshStandardMaterial({ roughness: 0.95, envMapIntensity: 0 }), offset, (s) => {
     s.vertexShader = 'varying vec2 vSpot;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nvSpot = vec2(transformed.x, ${(-side).toFixed(1)} * transformed.z);`);
-    s.fragmentShader = `varying vec2 vSpot;\n${GROUND}` + s.fragmentShader.replace('#include <color_fragment>', `
+    s.fragmentShader = `varying vec2 vSpot;\n${glsl}` + s.fragmentShader.replace('#include <color_fragment>', `
       float edge = max(fwidth(vSpot.x), fwidth(vSpot.y));
       float far = smoothstep(0.004, 0.03, edge);
       float grain = mix(0.55 + 0.9 * noise(vSpot * vec2(330.0, 210.0)), 1.0, far);
-      diffuseColor.rgb = mix(grass(vSpot) * grain, vec3(0.72, 0.73, 0.70) * mix(grain, 1.0, 0.6), paint(vSpot, max(edge * 1.5, 0.012)));`);
+      vec4 line = paint(vSpot, max(edge * 1.5, 0.012));
+      diffuseColor.rgb = mix(grass(vSpot) * grain, line.rgb * mix(grain, 1.0, 0.6), line.a);`);
   });
   const g = new THREE.PlaneGeometry(240, 170);
   g.rotateX(-Math.PI / 2);
@@ -68,7 +76,7 @@ function ground(offset, side) {
 }
 
 /** Blades of grass around the corner, where the cameras get close. */
-function blades(offset, side, count) {
+function blades(offset, side, count, glsl) {
   const g = new THREE.InstancedBufferGeometry(), R = 8;
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 0.5, 0.6, 0.35, -0.5, 0.6, 0.35, 0, 1, 1], 3));
   g.setIndex([0, 1, 2, 0, 2, 3, 3, 2, 4]);
@@ -81,14 +89,15 @@ function blades(offset, side, count) {
   }
   g.setAttribute('root', new THREE.InstancedBufferAttribute(root, 4));
   const m = grounded(new THREE.MeshStandardMaterial({ roughness: 0.8, envMapIntensity: 0, side: THREE.DoubleSide }), offset, (s) => {
-    s.vertexShader = `attribute vec4 root;\nvarying vec3 vBlade;\n${GROUND}` + s.vertexShader.replace('#include <begin_vertex>', `
+    s.vertexShader = `attribute vec4 root;\nvarying vec3 vBlade;\n${glsl}` + s.vertexShader.replace('#include <begin_vertex>', `
       float away = distance(cameraPosition, vec3(root.x, 0.0, root.y));
       float tall = root.w * smoothstep(${R.toFixed(1)}, ${(R * 0.6).toFixed(1)}, distance(root.xy, vec2(0.5, 0.0))) * smoothstep(13.0, 6.0, away);
       float wide = 0.0022 + 0.0011 * clamp(away - 1.0, 0.0, 5.0);
       float turn = root.z, lean = position.z * tall * 0.9;
       vec3 transformed = vec3(root.x + cos(turn) * position.x * wide - sin(turn) * lean, position.y * tall, root.y + sin(turn) * position.x * wide + cos(turn) * lean);
       vec2 spot = vec2(root.x, ${(-side).toFixed(1)} * root.y);
-      vBlade = mix(grass(spot) * (0.75 + 0.8 * hash(root.zw)), vec3(0.80, 0.81, 0.78), paint(spot, 0.02)) * (0.45 + 0.75 * position.y);`);
+      vec4 line = paint(spot, 0.02);
+      vBlade = mix(grass(spot) * (0.75 + 0.8 * hash(root.zw)), line.rgb * 1.11, line.a) * (0.45 + 0.75 * position.y);`);
     s.fragmentShader = 'varying vec3 vBlade;\n' + s.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb = vBlade;')
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;');     // lit like the ground, whichever way a blade faces
   });
@@ -98,7 +107,7 @@ function blades(offset, side, count) {
   return mesh;
 }
 
-function number(text, x, side) {
+function number(text, x, side, away) {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 192;
   const g = c.getContext('2d');
@@ -107,15 +116,15 @@ function number(text, x, side) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(10 * 12 * IN, 6 * 12 * IN),
     new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(c), transparent: true, roughness: 0.95, depthWrite: false }));
   m.rotation.set(-Math.PI / 2, 0, side > 0 ? 0 : Math.PI);                 // read from the nearer sideline
-  m.position.set(x, 0.01, -side * 39 * 12 * IN);
+  m.position.set(x, 0.01, -side * away);
   m.receiveShadow = true;
   return m;
 }
 
-export function buildField(offset, side, light) {
-  const field = new THREE.Group();
-  field.add(ground(offset, side), blades(offset, side, light ? 60000 : 200000));
-  for (let k = 10; k < 100; k += 10) field.add(number(`${Math.min(k, 100 - k)}`, k * YD + offset[0], side));
+export function buildField(offset, side, light, own) {
+  const field = new THREE.Group(), look = { ...RULEBOOK, ...own }, glsl = painted(look);
+  field.add(ground(offset, side, glsl), blades(offset, side, light ? 60000 : 200000, glsl));
+  for (let k = 10; k < 100; k += 10) field.add(number(`${Math.min(k, 100 - k)}`, k * YD + offset[0], side, look.numbers));
   return field;
 }
 
@@ -129,21 +138,21 @@ export function buildPylon(side, [x, y, h, w] = [0, 0, PYLON_H, PYLON]) {
   return hinge;
 }
 
-/** Afternoon sun with the sky around it. The sun stands behind the main cameras' shoulder. */
-export function buildLight(small, side) {
-  const light = new THREE.Group(), sun = new THREE.DirectionalLight('#ffeacb', 4.2);
-  light.add(new THREE.HemisphereLight('#cfe2f5', '#6b7c4e', 1.6));
+/** Afternoon sun with the sky around it. The sun stands behind the main cameras' shoulder. Under cloud it is weak and the sky does the work. */
+export function buildLight(small, side, cloudy) {
+  const light = new THREE.Group(), sun = new THREE.DirectionalLight(cloudy ? '#f4f3ee' : '#ffeacb', cloudy ? 1.5 : 4.2);
+  light.add(new THREE.HemisphereLight('#cfe2f5', '#6b7c4e', cloudy ? 2.6 : 1.6));
   sun.position.set(38, 46, side * 34); sun.target.position.set(1, 0, 0);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(small ? 2048 : 4096);
   Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 20, far: 160 });
-  sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.012; sun.shadow.radius = 2;
+  sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.012; sun.shadow.radius = cloudy ? 7 : 2;
   light.add(sun, sun.target);
   const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     vertexShader: 'varying float up; void main() { up = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `varying float up;
-      void main() { gl_FragColor = vec4(mix(vec3(0.62, 0.74, 0.86), vec3(0.13, 0.30, 0.62), pow(clamp(up, 0.0, 1.0), 0.55)), 1.0);
+      void main() { gl_FragColor = vec4(mix(${cloudy ? 'vec3(0.60, 0.64, 0.68), vec3(0.38, 0.44, 0.50)' : 'vec3(0.62, 0.74, 0.86), vec3(0.13, 0.30, 0.62)'}, pow(clamp(up, 0.0, 1.0), 0.55)), 1.0);
         #include <colorspace_fragment>
       }`,
   }));

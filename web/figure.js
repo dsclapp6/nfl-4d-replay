@@ -103,7 +103,8 @@ function digits(text = '27') {
 /** The model's clothes end along the edges of its triangles, in a zigzag. This ends them along a straight line on the resting
  *  body instead: shader code for each part, that picks the color by which side of the hem a spot is on. */
 function hems(joints, colors) {
-  const color = (part) => `vec3(${new THREE.Color(colors[part]).toArray().map((x) => x.toFixed(4))})`;
+  const plain = (part) => `vec3(${new THREE.Color(colors[part]).toArray().map((x) => x.toFixed(4))})`;
+  const color = (part) => (part === 'jersey' && colors.stripe ? `mix(${plain('jersey')}, ${plain('stripe')}, smoothstep(-0.12, 0.12, sin(vCloth.x * 82.0)))` : plain(part));      // an official's shirt
   const above = (at, high, low) => `diffuseColor.rgb = mix(${color(low)}, ${color(high)}, smoothstep(-1.0, 1.0, (vCloth.y - ${at}) / max(fwidth(vCloth.y), 1e-5)));`;
   const [a, b] = [joints.shoulder_l, joints.elbow_l], arm = b.map((x, i) => x - a[i]), long = arm.reduce((s, x) => s + x * x, 0);
   const sleeve = `if (abs(vCloth.x) > 0.2 && vCloth.y > 0.24) {
@@ -153,6 +154,15 @@ export class Figure {
       o.castShadow = o.receiveShadow = true;
       this.helmetMaterials.push(o.material);
     });
+    if (colors.cap) {                               // officials wear one instead of a helmet
+      const m = new THREE.MeshStandardMaterial({ color: colors.cap, roughness: 0.9, transparent: true, side: THREE.DoubleSide });
+      const crown = new THREE.Mesh(new THREE.SphereGeometry(0.112, 24, 12, 0, 2 * Math.PI, 0, Math.PI / 2).scale(0.92, 0.95, 1.08), m), brim = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.006, 24).scale(1, 1, 1.15), m);
+      crown.position.set(0, 0.86, 0.045); brim.position.set(0, 0.865, 0.135);
+      crown.castShadow = brim.castShadow = true;
+      shell.visible = false;
+      this.helmetMaterials.push(m);
+      this.helmet.add(crown, brim);
+    }
     shell.scale.setScalar(0.275);
     shell.position.set(0, 0.845, 0.062);
     this.helmet.add(shell);

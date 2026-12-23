@@ -92,8 +92,8 @@ def deciding(c):
     return out | dict(foot=s["foot"], inside=c["foot_inside"], doubt=c["in_doubt"], yes=c["touchdown"], no=c["no_touchdown"], runs=c["runs"], need=c["need"])
 
 
-def describe(r, c, ball_seen, seens, fps):
-    """The play as the replay wants it. ball_seen, seens: how many cameras saw the ball and each person's joints."""
+def describe(r, c, ball_seen, seens, fps, keep=()):
+    """The play as the replay wants it. keep: people to show even if they only stand there. ball_seen, seens: how many cameras saw the ball and each person's joints."""
     t, B, F = r["t"], r["Xb"][:, 0], calib.world_flip(r["shots"][0].mirror)
     e = c.get("main") or {}
     zero = e["ball"][0] if e else float(t[len(t) // 2])
@@ -107,7 +107,7 @@ def describe(r, c, ball_seen, seens, fps):
     people = []
     for i, (X, seen) in enumerate(zip(r["Xs"], seens)):
         there = np.flatnonzero(seen[:, [J["hip_l"], J["hip_r"], J["shoulder_l"], J["shoulder_r"]]].max(1) > 0)
-        if i and stands(X[there][:, J["pelvis"]], np.ptp(t[there]) / fps):
+        if i and i not in keep and stands(X[there][:, J["pelvis"]], np.ptp(t[there]) / fps):
             continue
         people.append(dict(name="Ball carrier" if i == 0 else f"Player {len(people) + 1}", role="carrier" if i == 0 else "other", solved=i,
                            **{"from": int(there[0]), "to": int(there[-1])},

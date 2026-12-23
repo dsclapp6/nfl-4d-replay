@@ -33,9 +33,11 @@ def describe(r, folder, o, play):
     at = lambda v: np.stack([np.interp(t, o["t"], x) for x in v.T], 1)
     ball = into * at(o["ball"]) + (1 - into) * r["Xb"][:, 0]
     a = outline.axis(at(o["tilt"]))
-    out = export.describe(r, video.read_json(folder / "call.json"), d["ball_seen"], [d[f"seen{i}"] for i in range(len(r["Xs"]))], 30)
+    out = export.describe(r, video.read_json(folder / "call.json"), d["ball_seen"], [d[f"seen{i}"] for i in range(len(r["Xs"]))], 30, [int(i) for i in play.get("looks", {})])
     out.update(ball=(ball @ F).tolist(), ballAxis=(a @ F).tolist(), ballSeen=np.where(fitted, 2, np.minimum(d["ball_seen"], 1)).tolist(),
-               pylonDown=play.get("pylon_down"), deciding=None, pylon=play.get("pylon"))
+               pylonDown=play.get("pylon_down"), deciding=None, pylon=play.get("pylon"), field=play.get("field"), sure=play.get("sure", 2))
+    V = np.stack([np.interp(t, o["t"], o["spread"][:, i, j]) + (i == j) * outline.LINE_OFF ** 2 for i, j in ((0, 0), (0, 1), (1, 1))], 1) * 1.645 ** 2 * [F[0, 0] ** 2, F[0, 0] * F[1, 1], F[1, 1] ** 2]
+    out["ballRange"] = np.round(V, 5).tolist()                                  # the same 9 times out of 10 as the distances in words
     for p in out["people"]:
         p.update(play.get("looks", {}).get(str(p["solved"]), {}))
     return out, ball, a, fitted
@@ -134,10 +136,12 @@ def main(path, *only):
         use = s.cam_frames[(live >= max(t[0], t[fitted][0] - 8)) & (live <= t[fitted][-1])].astype(int)
         live = clock.live(use)
         P = s.camera(use)[0]
-        big = np.diag([W / s.size[0], H / s.size[1], 1]) @ P
+        c = 1 / (1 - 2 * play.get("crop", 0))                                    # straightening the lens leaves a dark, stretched rim
+        A = np.array([[c * W / s.size[0], 0, W * (1 - c) / 2], [0, c * H / s.size[1], H * (1 - c) / 2], [0, 0, 1]])
+        big = A @ P
         real, lined = [], []
         for f, x, p in zip(use, live, big):
-            img = cv2.cvtColor(cv2.resize(movie[f], (W, H), interpolation=cv2.INTER_CUBIC), cv2.COLOR_BGR2RGB)
+            img = cv2.cvtColor(cv2.warpAffine(movie[f], A[:2], (W, H), flags=cv2.INTER_CUBIC), cv2.COLOR_BGR2RGB)
             real.append(img.copy())
             known = fitted[np.abs(t - x).argmin()]
             seen = [q["solved"] for q in shown["people"] if q["from"] <= (x - t[0]) / STEP <= q["to"]]
@@ -147,10 +151,10 @@ def main(path, *only):
         # The flight: stands still at the crossing, goes back and through the play again in slow motion, and ends on the crossing.
         u = np.linspace(0, 1, int(FLY * FPS))
         moment = np.interp(u, [0, .32, .42, .85, .92, 1], [cross, cross, t[fitted][0], t[fitted][-1], cross, cross])
-        fly = flight(P[np.abs(live - cross).argmin()], s.size, np.array([at(ball, x) for x in moment]) * [1, 1, 0.9])
+        fly = flight(big[np.abs(live - cross).argmin()] @ flip, (W, H), np.array([at(ball, x) for x in moment]) @ F * [1, 1, 0.9])      # as the field really lies, not mirrored
         jobs = [dict(at=[(x - t[0]) / STEP], views=[dict(P=(p @ flip).tolist(), size=[W, H])]) for x, p in zip(live, big)]
         fade = np.interp(u, [0, .15, .25, .37, .42, .85, .9, 1], [1, 1, .3, .3, 1, 1, .3, .3])
-        jobs += [dict(at=[(x - t[0]) / STEP], views=[dict(P=(p @ flip).tolist(), size=[W, H])], fade=v) for x, p, v in zip(moment, fly, fade)]
+        jobs += [dict(at=[(x - t[0]) / STEP], views=[dict(P=p.tolist(), size=[W, H])], fade=v) for x, p, v in zip(moment, fly, fade)]
         ours = list(film(shown, jobs, (W, H)))
         name = folder / "lineup" / f"{s.name}.mp4"
         out = imageio_ffmpeg.write_frames(str(name), (W, H), fps=FPS, codec="libx264", pix_fmt_out="yuv420p", output_params=["-crf", "17"])
