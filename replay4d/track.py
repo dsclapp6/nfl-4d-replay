@@ -42,11 +42,11 @@ def move(H, uv):
     return q[:, :2] / q[:, 2:]
 
 
-def follow_texture(frames):
+def follow_texture(frames, masks=calib.MASKS):
     """H[i] warps frame i-1 onto frame i (None where too few points agree)."""
     h, w = frames[0].shape[:2]
     pts = np.stack(np.meshgrid(np.arange(8, w, GRID), np.arange(8, h, GRID)), -1).reshape(-1, 1, 2).astype(np.float32)
-    for x0, y0, x1, y1 in calib.MASKS:
+    for x0, y0, x1, y1 in masks:
         u, v = pts[:, 0, 0] / w, pts[:, 0, 1] / h
         pts = pts[(u < x0) | (u > x1) | (v < y0) | (v > y1)]
     flow = lambda a, b, p: cv2.calcOpticalFlowPyrLK(a, b, p, None, winSize=(21, 21), maxLevel=4)[:2]
@@ -85,7 +85,7 @@ def first_guess(warp, keys, X, size):
     return {i: min((r[i] for r in runs if i in r), key=lambda e: e[0])[1] for i in sorted(set().union(*runs))}
 
 
-def solve_shot(start, warp, edges, clicks, X, size):
+def solve_shot(start, warp, edges, clicks, X, size, masks=calib.MASKS):
     """Fit all frames at once. start {frame: x}; edges[i] distance to image edges; clicks {frame: f(x) -> px}."""
     idx = list(start)
     x = np.array([start[i] for i in idx])
@@ -109,7 +109,7 @@ def solve_shot(start, warp, edges, clicks, X, size):
     for trunc in (6.0, calib.TRUNC):                     # coarse to fine: wide capture first, then precise
         for k, i in enumerate(idx):
             P = camera(x[k], size)
-            seen = np.flatnonzero(calib.readable(P, X, size))
+            seen = np.flatnonzero(calib.readable(P, X, size, masks))
             paint[k] = seen if len(seen) >= MIN_PAINT else seen[:0]
         r, lam = terms(x), 1e-3
         for _ in range(12):
@@ -145,19 +145,19 @@ def solve_shot(start, warp, edges, clicks, X, size):
 
 def track(cals):
     """cals: every calibration of one shot."""
-    frames = video.read_all(cals[0]["video"])
+    masks, frames = calib.settings(cals[0]["video"]), video.read_all(cals[0]["video"])
     size, mirror = tuple(cals[0]["size"]), cals[0]["mirror"]
     offset = np.mean([c["offset"] for c in cals], 0)
     X, keys, clicks = calib.paint_points(offset, mirror), {}, {}
     for c in cals:
         K, R, t = calib.pose_of(c)
         keys[c["frame"]] = np.r_[np.log(K[0, 0]), geom.rot_vector(R), -R.T @ t]
-        marks = calib.read_marks(c["points"])
+        marks = calib.read_marks(c["points"], c.get("place"))
         clicks[c["frame"]] = lambda y, marks=marks: calib.residuals(
             np.r_[np.exp(y[0]), y[1:4], -geom.rotation(y[1:4]) @ y[4:7], offset], size, marks, mirror) / calib.CLICK_SIGMA
-    warp = follow_texture(frames)
+    warp = follow_texture(frames, masks)
     start = first_guess(warp, keys, X, size)
-    idx, x, px = solve_shot(start, warp, {i: calib.edge_distance(frames[i]) for i in start}, clicks, X, size)
+    idx, x, px = solve_shot(start, warp, {i: calib.edge_distance(frames[i], masks) for i in start}, clicks, X, size, masks)
     return idx, np.array([camera(y, size) for y in x]), px
 
 

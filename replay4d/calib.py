@@ -15,6 +15,7 @@ play in one go: they are solved together with one shared offset.
 """
 import json
 import sys
+from pathlib import Path
 import cv2
 import numpy as np
 from scipy.optimize import least_squares
@@ -27,8 +28,17 @@ MAX_DIST = 150     # m: broadcast cameras sit closer than this
 CLICK_SIGMA = 3.0  # px: how far off a hand click typically is
 SHIFT_SIGMA = 0.15 # m: yard marks are rarely farther than this from where the rulebook puts them
 TRUNC = 4.0        # px: paint edges farther than this from the model are ignored (players, clutter)
-MASKS = [(0.83, 0.0, 1.0, 0.12), (0.0, 0.83, 1.0, 1.0)]   # shortcut: where one network puts its logo and
-                                                          # score bar (fractions of W, H); edit for others
+MASKS = [(0.83, 0.0, 1.0, 0.12), (0.0, 0.83, 1.0, 1.0)]   # where TV graphics cover the picture (fractions of W, H);
+                                                          # play.json can give its own per shot
+PLACE_SIGMA = 0.05 # m: how exactly a camera stays at the place its clicks file gives
+
+
+def settings(clip):
+    """The field and the graphics of the play a clip belongs to, from the play.json beside it."""
+    path = Path(clip).with_name("play.json")
+    play = video.read_json(path) if path.exists() else {}
+    corner.use(play.get("field"))
+    return play.get("shots", {}).get(Path(clip).stem, {}).get("masks", MASKS)
 
 
 def world_flip(mirror):
@@ -41,10 +51,11 @@ def camera(x, size):
 
 # ---- click fit -------------------------------------------------------------------------------
 
-def read_marks(points):
-    """Clicked marks by kind: {"pt" | "gpt" | "line" | "gline": [(name, known geometry, clicks (n,2)), ...]}."""
-    marks = {"pt": [], "gpt": [], "line": [], "gline": []}
-    known = {n: (k, d) for n, k, d in corner.landmarks()}
+def read_marks(points, place=None):
+    """Clicked marks by kind: {"pt" | "gpt" | "line" | "gline": [(name, known geometry, clicks (n,2)), ...]}, and the
+    camera's place in corner coordinates if it is known."""
+    marks = {"pt": [], "gpt": [], "line": [], "gline": [], "place": place}
+    known = {n: (k, d) for n, k, d in corner.landmarks(every=True)}
     for name, uvs in points.items():
         if name not in known:
             raise SystemExit(f"there is no mark called '{name}'; corner.py lists the names")
@@ -64,6 +75,8 @@ def residuals(x, size, marks, mirror):
         r.append(np.c_[uv, np.ones(len(uv))] @ l / np.hypot(l[0], l[1]))
     # Near-flat telephoto views barely fix distance (zoom and distance trade off), so without this
     # the fit can drift off to infinity.
+    if marks.get("place"):
+        r.append(CLICK_SIGMA * (-geom.rotation(x[1:4]).T @ x[4:7] - np.array(marks["place"]) @ F) / PLACE_SIGMA)
     r.append([100 * max(0.0, np.log(np.linalg.norm(x[4:7]) / MAX_DIST)), *CLICK_SIGMA * (x[7:] - corner.OFFSET0) / SHIFT_SIGMA])
     return np.concatenate([np.ravel(v) for v in r])
 
@@ -147,10 +160,10 @@ def fit_clicks(marks, size):
 def paint_points(offset, mirror):
     """Points every 5 cm along both edges of every painted stripe near the corner."""
     h = 2 * corner.IN   # half width of a 4 in line
-    S = [((-10 * corner.YD, 0, 0), (26 * corner.YD, 0, 0)),                        # sideline inner edge
+    S = [((-10 * corner.YD, 0, 0), (corner.REACH * corner.YD, 0, 0)),                        # sideline inner edge
          ((0, 0, 0), (0, 15, 0)), ((-corner.GL_W, 0, 0), (-corner.GL_W, 15, 0))]   # goal line edges
     shift, gap = offset
-    for k in range(1, 26):
+    for k in range(1, corner.REACH):
         far = 15 if k % 5 == 0 else gap + corner.MARK_LEN
         S += [((k * corner.YD + d, gap, 0), (k * corner.YD + d, far, 0)) for d in (shift - h, shift + h)]
         # the ends too: with the long sides alone, a model drawn too small still lies on paint and costs nothing
@@ -159,11 +172,11 @@ def paint_points(offset, mirror):
     return np.concatenate(pts) @ world_flip(mirror)
 
 
-def edge_distance(img):
+def edge_distance(img, masks=MASKS):
     """Distance (px) from every pixel to the nearest image edge, with TV graphics blanked."""
     e = cv2.Canny(cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (3, 3), 0), 40, 120)
     H, W = e.shape
-    for x0, y0, x1, y1 in MASKS:
+    for x0, y0, x1, y1 in masks:
         e[int(y0 * H):int(y1 * H), int(x0 * W):int(x1 * W)] = 0
     return cv2.distanceTransform(255 - e, cv2.DIST_L2, 5)
 
@@ -180,30 +193,30 @@ def sample(D, uv, trunc=TRUNC):
     return np.where(ok, np.minimum(d, trunc), trunc)
 
 
-def readable(P, X, size):
+def readable(P, X, size, masks=MASKS):
     """Which points land where paint can be looked up. Near the frame's border or a blanked graphic there is no edge to
     find, and a penalty there would push the model back into view, shrinking it."""
     uv, ok = geom.project(P, X)[0] / size, geom.visible(P, X, size)
     m = 2 * TRUNC / np.array(size)
-    for x0, y0, x1, y1 in MASKS:
+    for x0, y0, x1, y1 in masks:
         ok &= ((uv < [x0, y0] - m) | (uv > [x1, y1] + m)).any(1)
     return ok & (uv > m).all(1) & (uv < 1 - m).all(1)
 
 
-def snap_to_paint(x, size, marks, mirror, img):
+def snap_to_paint(x, size, marks, mirror, img, masks=MASKS):
     """Pull the painted edges of the model onto the real paint. Returns x, points used, median px off.
 
     Clicks stay in, down-weighted, so the fit can't slide to the wrong yard line. The offset stays at
     the click fit: the short ticks beside the sideline would snap onto the sideline's edge.
     """
-    D, offset = edge_distance(img), x[7:]
+    D, offset = edge_distance(img, masks), x[7:]
     X = paint_points(offset, mirror)
 
     def off(x):
         return sample(D, geom.project(camera(x, size), X)[0])
 
     def near(x):
-        return readable(camera(x, size), X, size) & (off(x) < TRUNC)
+        return readable(camera(x, size), X, size, masks) & (off(x) < TRUNC)
 
     for _ in range(3):   # re-pick which model points are near paint as the fit improves
         keep = near(x)
@@ -233,9 +246,9 @@ def share(fits, marks, sizes, videos):
     return [cam(r.x, i) for i in range(len(fits))]
 
 
-def solve(many, imgs=None):
+def solve(many, imgs=None, masks=None):
     """Clicks of every calibrated frame (and the frames, if given) -> [(calibration dict, per-mark errors)]."""
-    sizes, marks, fits = [tuple(c["size"]) for c in many], [read_marks(c["points"]) for c in many], []
+    sizes, marks, fits = [tuple(c["size"]) for c in many], [read_marks(c["points"], c.get("place")) for c in many], []
     for clicks, size, m in zip(many, sizes, marks):
         fits.append(fit_clicks(m, size))
         if fits[-1] is None:
@@ -245,12 +258,12 @@ def solve(many, imgs=None):
     for i, (clicks, size, m, x) in enumerate(zip(many, sizes, marks, share(fits, marks, sizes, [c["video"] for c in many]))):
         mirror, paint_pts, paint_px = fits[i][1], 0, None
         if imgs is not None:
-            x, paint_pts, paint_px = snap_to_paint(x, size, m, mirror, imgs[i])
+            x, paint_pts, paint_px = snap_to_paint(x, size, m, mirror, imgs[i], masks[i] if masks else MASKS)
         r = residuals(x, size, m, mirror)
-        rms = np.sqrt(np.mean(r[:-3] ** 2))             # the last three are priors, not marks
+        rms = np.sqrt(np.mean(r[:-6 if m["place"] else -3] ** 2))      # the last ones are priors, not marks
         if rms > MAX_RMS:
             raise SystemExit(f"{clicks['video']} f{clicks['frame']}: best fit is {rms:.1f} px RMS; recheck the clicks")
-        out.append((dict(video=clicks["video"], frame=clicks["frame"], size=list(size), points=clicks["points"],
+        out.append((dict(video=clicks["video"], frame=clicks["frame"], size=list(size), points=clicks["points"], place=clicks.get("place"),
                          K=geom.K_of(x[0], size).tolist(), R=geom.rotation(x[1:4]).tolist(), t=x[4:7].tolist(),
                          mirror=mirror, rms=rms, offset=x[7:].tolist(), paint_pts=paint_pts, paint_px=paint_px),
                     per_mark_error(r, m)))
@@ -281,8 +294,9 @@ def draw(img, P, mirror, offset, col=(0, 255, 255)):
 def main(paths):
     mirrors = []
     many = [video.read_json(path) for path in paths]
+    masks = [settings(c["video"]) for c in many]
     frames = [video.read_frame(c["video"], c["frame"]) for c in many]
-    for path, clicks, frame, (cal, per) in zip(paths, many, frames, solve(many, frames)):
+    for path, clicks, frame, (cal, per) in zip(paths, many, frames, solve(many, frames, masks)):
         K, R, t = pose_of(cal)
         C = center_of(cal)
         print(f"\n{path}\n  {len(per)} marks, reprojection {cal['rms']:.2f} px RMS, focal {K[0, 0]:.0f} px "

@@ -157,6 +157,34 @@ def solve(views, timing, t, n, skeleton, rounds=12, sigma=0.035, X=None, extra=N
     return X
 
 
+def held(contacts, player, timing, t):
+    """Equations for solve()'s `extra` from what the pictures show a player touching. contacts, from play.json: [{"player": 0,
+    "joint": "toe_r", "shot": name, "frames": [first, last], "at": [x, y, z], null where unknown, "off": m, "still": true}].
+    Cameras that look from nearly the same direction cannot tell how far away a player is; a shoe on the grass can."""
+    rows, target = [], []
+    def add(entries, value, off):
+        rows.append([(c, v / off) for c, v in entries])
+        target.append(value / off)
+    for c in contacts:
+        if c.get("player", 0) != player:
+            continue
+        a, b = (timing[c["shot"]].live(np.array(c["frames"], float)) - t[0]) / STEP
+        ks = [k for k in range(int(np.ceil(a - 0.5)), int(np.floor(b + 0.5)) + 1) if 0 <= k < len(t)]
+        for k in ks:
+            i = 3 * (k * N + J[c["joint"]])
+            for q, v in enumerate(c.get("at", (None,) * 3)):
+                if v is not None:
+                    add([(i + q, 1)], v, c.get("off", 0.02))
+            if c.get("still") and k + 1 in ks:
+                for q in range(3):
+                    add([(i + q, -1), (i + 3 * N + q, 1)], 0, 0.004)
+    if not rows:
+        return None
+    at = [(r, c, v) for r, row in enumerate(rows) for c, v in row]
+    r, c, v = map(np.array, zip(*at))
+    return sp.csr_matrix((v, (r, c)), (len(rows), len(t) * N * 3)), np.array(target)
+
+
 def misses(views, timing, t, X):
     """[(shot, frame, (n,) miss in m, (n,) weight)]."""
     return [(s, f, np.linalg.norm(np.einsum("nij,nj->ni", A, (1 - q) * X[k] + q * X[k + 1]) - b, axis=1), w)
@@ -400,18 +428,21 @@ def summary(name, shots, views, timing, t, X):
 
 def build(path, finder=None):
     """play.json may add "players": [{shot: person id}], people linked between cameras by hand, and "clocks": "fixed" when
-    outline.py has already timed the shots on the ball."""
+    outline.py has already timed the shots on the ball, and "contacts", see held().
+    Where the ball is not followed in every shot: "carrier": {shot: person id} and "span": [first, last live frame]."""
     shots, play = sync.load(path), video.read_play(path)
     settle = settle_clocks if play.get("clocks") != "fixed" else lambda shots, ball, body, timing, t, rounds=2: timing
     folder = Path(path).parent
     timing = sync.load_clocks(folder / "sync.json")
-    live = [timing[s.name].live(s.frames[[0, -1]]) for s in shots]
+    live = [play["span"]] if "span" in play else [timing[s.name].live(s.frames[[0, -1]]) for s in shots]
     t = np.arange(np.floor(min(a for a, _ in live)) - LEAD, np.ceil(max(b for _, b in live)) + TAIL, STEP)
     data = load_people(shots)
-    taken = {s.name: carrier_rows(s, data[s.name]) for s in shots}
+    who = play.get("carrier")
+    taken = {s.name: carrier_rows(s, data[s.name]) if who is None else dict(enumerate(np.flatnonzero(data[s.name]["person"] == who[s.name]))) for s in shots}
     ball = Views(shots, {s.name: (s.frames, s.uv[:, None], np.ones((len(s.frames), 1))) for s in shots})
     first = as_views(shots, data, {k: list(v.values()) for k, v in taken.items()})
-    unswap(first, timing, t, solve(first, timing, t, N, True))
+    touches = play.get("contacts", [])
+    unswap(first, timing, t, solve(first, timing, t, N, True, extra=held(touches, 0, timing, t)))
     timing = settle(shots, ball, first, timing, t)
     groups = [{k: list(v.values()) for k, v in taken.items()}] + others(shots, timing, data, taken, t, play.get("players", ()))
     finder = finder or people.Finder()
@@ -419,18 +450,19 @@ def build(path, finder=None):
     views, Xs = [], []
     for g in groups:
         v = as_views(shots, data, g)
-        X = solve(v, timing, t, N, True)
+        hold = held(touches, len(Xs), timing, t)
+        X = solve(v, timing, t, N, True, extra=hold)
         unswap(v, timing, t, X)
-        X = solve(v, timing, t, N, True, X=X)
+        X = solve(v, timing, t, N, True, X=X, extra=hold)
         v = look_again(finder, films, shots, timing, t, X)
         if not v.seen:
             continue
         unswap(v, timing, t, X)
         views.append(v)
-        Xs.append(solve(v, timing, t, N, True, X=X))
+        Xs.append(solve(v, timing, t, N, True, X=X, extra=hold))
     timing = settle(shots, ball, views[0], timing, t, rounds=1)
     Xb = solve(ball, timing, t, 1, False)
-    Xs = [solve(v, timing, t, N, True, X=X, rounds=6) for v, X in zip(views, Xs)]
+    Xs = [solve(v, timing, t, N, True, X=X, rounds=6, extra=held(touches, i, timing, t)) for i, (v, X) in enumerate(zip(views, Xs))]
     summary("ball", shots, ball, timing, t, Xb)
     for i, (v, X) in enumerate(zip(views, Xs)):
         summary("ball carrier" if i == 0 else f"player {i}", shots, v, timing, t, X)

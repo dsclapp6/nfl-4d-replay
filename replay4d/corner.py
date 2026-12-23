@@ -29,12 +29,28 @@ BORDER = 6 * 12 * IN          # white border outside the sideline
 NUMBERS = 36 * 12 * IN, 42 * 12 * IN         # bottoms and tops of the yard numbers
 
 
+REACH = 26                    # yards from the goal line where yard lines and marks are looked for
+_RULEBOOK = dict(GL_W=GL_W, PYLON=PYLON, PYLON_H=PYLON_H, OFFSET0=OFFSET0, MARK_LEN=MARK_LEN, BORDER=BORDER, REACH=REACH)
+
+
+def use(field):
+    """Measure this play's field by its own marks: any of the keys below, "gap" (sideline to mark), in meters, "reach" in yards. None is
+    the rulebook above."""
+    f, g = field or {}, globals()
+    g.update(_RULEBOOK)
+    for key, name in (("border", "BORDER"), ("goal", "GL_W"), ("pylon", "PYLON"), ("pylon_height", "PYLON_H"), ("mark", "MARK_LEN"), ("reach", "REACH")):
+        if key in f:
+            g[name] = f[key]
+    if "gap" in f:
+        g["OFFSET0"] = (0.0, f["gap"])
+
+
 def line(x0, y0, x1, y1):
     return np.array([[x0, y0, 0.0], [x1, y1, 0.0]])
 
 
-def landmarks():
-    """Ordered (name, kind, data). Click order in click.py follows this list."""
+def landmarks(every=False):
+    """Ordered (name, kind, data). Click order in click.py follows this list. every: also the marks far from the goal line."""
     L = [("sideline inner edge", "line", line(0, 0, 1, 0)),
          ("goal line FRONT (field-side) edge", "line", line(0, 0, 0, 1)),
          ("goal line BACK edge", "line", line(-GL_W, 0, -GL_W, 1)),
@@ -45,10 +61,10 @@ def landmarks():
         for xn, x in (("field side", 0), ("end-zone side", -PYLON)):
             for yn, y in (("inbounds", 0), ("outside", -PYLON)):
                 L.append((f"pylon {zn}: {xn}, {yn} corner", "pt", np.array([x, y, z])))
-    for k in (1, 2, 3, 4):
+    for k in [k for k in range(1, REACH) if k % 5] if every else (1, 2, 3, 4):
         L.append((f"{k}-yd mark: sideline end", "gpt", np.array([k * YD, 0, 0])))
         L.append((f"{k}-yd mark: field end", "gpt", np.array([k * YD, MARK_LEN, 0])))
-    for k in (5, 10, 15, 20):
+    for k in range(5, REACH, 5) if every else (5, 10, 15, 20):
         L.append((f"{k}-yd line (center)", "gline", line(k * YD, 0, k * YD, 1)))
     L.append(("end line FRONT edge", "line", line(-10 * YD, 0, -10 * YD, 1)))
     return L
@@ -56,12 +72,13 @@ def landmarks():
 
 def segments(offset=OFFSET0):
     """3D line segments to draw as an overlay / map (pairs of points)."""
-    S = [((-11 * YD, 0, 0), (11 * YD, 0, 0)),               # sideline inner edge
-         ((-11 * YD, -BORDER, 0), (11 * YD, -BORDER, 0)),   # border outer edge (nominal)
+    end = 11 if REACH == _RULEBOOK["REACH"] else REACH
+    S = [((-11 * YD, 0, 0), (end * YD, 0, 0)),              # sideline inner edge
+         ((-11 * YD, -BORDER, 0), (end * YD, -BORDER, 0)),   # border outer edge (nominal)
          ((0, -BORDER, 0), (0, 8 * YD, 0)), ((-GL_W, -BORDER, 0), (-GL_W, 8 * YD, 0)),   # goal line
          ((-10 * YD, -BORDER, 0), (-10 * YD, 8 * YD, 0))]    # end line
     shift, gap = offset
-    for k in range(1, 11):
+    for k in range(1, end):
         far = 8 * YD if k % 5 == 0 else gap + MARK_LEN
         S.append(((k * YD + shift, gap, 0), (k * YD + shift, far, 0)))
     x0, x1, y0, y1 = -PYLON, 0, -PYLON, 0                   # pylon box edges

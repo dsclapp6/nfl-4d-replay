@@ -5,6 +5,7 @@ import subprocess
 import zipfile
 import cv2
 import numpy as np
+from replay4d import corner
 
 
 def read_json(path):
@@ -22,6 +23,7 @@ def read_play(path):
     shots = play.get("shots") if isinstance(play, dict) else None
     if not isinstance(shots, dict) or len(shots) < 2 or not all(isinstance(s, dict) for s in shots.values()) or not play.get("title"):
         raise SystemExit(f"{path} needs a title and at least two shots; the README shows an example")
+    corner.use(play.get("field"))
     return play
 
 
