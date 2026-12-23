@@ -395,10 +395,14 @@ for side in (1, -1):
     world, joints = ball_path * [1, side, 1], runner * [1, side, 1]
     q.name, q.video, q.size, q.offset, q.mirror, q.blob, q.cam_frames = "a", "no-such-clip.mp4", (960, 540), np.zeros(2), side < 0, False, np.arange(21)
     q.P = np.tile(np.c_[cam[:, :3] @ F, cam[:, 3]], (21, 1, 1))
-    out = export.describe(dict(t=t, Xb=ball_path[:, None], Xs=[runner], shots=[q], timing=dict(a=sync.Clock.steady(0, 1))),
+    f, saw = np.arange(1, 19), np.ones((18, 26))
+    saw[5:15, J["knee_l"]] = 0
+    looks = body.Views([q], dict(a=(f, geom.project(q.P[0], runner[2 * f].reshape(-1, 3))[0].reshape(-1, 26, 2), saw)))
+    out = export.describe(dict(t=t, Xb=ball_path[:, None], Xs=[runner], shots=[q], views=[looks], timing=dict(a=sync.Clock.steady(0, 1))),
                           dict(verdict="undetermined", reason=""), np.full(len(t), 2), [np.full((len(t), 26), 2)], 30, rects=dict(a=(100, 40, 700, 460)))
     c = out["clips"][0]
     assert c["size"] == [700, 460] and c["live"][3] == 3
+    assert [c["sees"][0][k] for k in (3, 10)] == [2 ** 26 - 1, 2 ** 26 - 1 - 2 ** J["knee_l"]], "only a joint this camera saw is drawn on its clip"
     for ours, true in ((np.array(out["ball"]), world), (np.reshape(out["people"][0]["joints"], (-1, 3)) / 1000, joints.reshape(-1, 3))):
         assert np.abs(geom.project(np.array(c["P"][3]), ours)[0] + [100, 40] - geom.project(cam, true)[0]).max() < 0.5 and out["side"] == side, side
 

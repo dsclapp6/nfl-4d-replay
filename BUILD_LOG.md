@@ -253,6 +253,10 @@ Watching the page frame by frame turned up three more problems. In the wide shot
 
 The third was in Safari's engine. After a jump to the pylon hit it kept the film frame from before the jump, and the page read out the ball's distance for the wrong moment. The page now takes the time from the film itself whenever it is paused.
 
+The wipe also crossed while the film ran, so the diver was cut in half just when it mattered. The film now stops on the deciding picture, and the handle goes all the way over and back on that still.
+
+In one close-up the drawn legs looked wrong at full stretch. The hips really do cross there, and the line that seemed to be a lower leg was the forearm behind it, drawn through an elbow nobody could see. The joints had been solved from the other cameras and drawn on every picture. Now a line is only drawn when that camera saw both of its ends.
+
 ### Was it a touchdown? (still open)
 
 Half of the question has an answer. The ball reached the pylon before anything touched down out of bounds in every rebuild, by about a tenth of a second. The free hand was still in the air.
