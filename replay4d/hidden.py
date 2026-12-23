@@ -32,6 +32,7 @@ SOFT = 0.06                                        # m: how far a ball presses i
 DROP, PICK, SWITCH, PASS = 0.12, 1.2, 0.5, 0.10    # per s: comes loose, is picked up, other arm of the same player, somebody else
 LOST = 2e-4                                        # per frame: anything else
 SEEN = 0.92                                        # a camera with a clear view finds the ball this often
+ROUGH = 0.02                                       # m: what none of this accounts for, so the stated region is as wide as it should be. Fitted on plays 12-23
 STRAY = 0.02                                       # and this often what it finds is something else
 PART = 0.06                                        # m: how far the middle of a half-hidden ball seems to move
 AGAIN = 0.4                                        # a sighting in full view partly repeats the last one's error; one of a half-hidden ball repeats it for TAU
@@ -396,6 +397,9 @@ def track(t, cameras, X, sigma, sightings, seed=0, n=N, paths=PATHS, blocked=Tru
             j = (c > rng.random((M, 1)) * c[:, -1:]).argmax(1)
             xn, vn, hn = x[j], v[j], h[j]
             xs[:, k], hs[:, k] = xn, hn
+    known = np.flatnonzero(np.isfinite(fix[:, 0]))
+    wait = np.abs(np.arange(T)[:, None] - known).min(1) * dt
+    xs += rng.normal(size=(M, 1, 3)) * ROUGH * np.minimum(wait / .1, 1)[:, None]
     xs[:, :start], hs[:, :start] = xs[:, start:start + 1], hs[:, start:start + 1]
     clear = np.array([[v.clear(xs[:, k], rng).mean() for v in views[k]] if views[k] else [0] * len(cameras) for k in range(T)])
     return Result(xs, np.where(hs < 0, -1, hs // 3), fix, clear)
