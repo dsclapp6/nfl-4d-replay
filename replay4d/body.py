@@ -417,6 +417,12 @@ def count_seen(views, timing, t, X):
     return out
 
 
+def in_view(s, views, timing, t, X, live):
+    """Which points this one camera really saw at the given live moments: (len(live), n)."""
+    k = np.clip(np.round((np.asarray(live) - t[0]) / STEP).astype(int), 0, len(t) - 1)
+    return count_seen(Views([s], views.seen), timing, t, X)[k] > 0
+
+
 def summary(name, shots, views, timing, t, X):
     parts = []
     for s in shots:

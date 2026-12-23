@@ -15,7 +15,7 @@ from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from replay4d import calib, call, export, geom, oneway, outline, people, place, video      # noqa: E402
-from replay4d.body import STEP                                                              # noqa: E402
+from replay4d.body import STEP, in_view                                                              # noqa: E402
 from tools.film import film                                                                 # noqa: E402
 
 W, H, FPS = 1280, 720, 30
@@ -25,7 +25,8 @@ YELLOW, WHITE, LINES = (255, 210, 62), (245, 245, 245), (255, 210, 62)
 
 
 def draw(img, P, box, joints, ball, bold=2, lines=True):
-    """Lines, pylon, joints and the ball's outline as solved, drawn onto one picture. bold: how thick, in pixels."""
+    """Lines, pylon, joints and the ball's outline as solved, drawn onto one picture. joints: [(who, places, which of them this camera
+    saw)]; a bone with an unseen end is left out. bold: how thick, in pixels."""
     def path(points, color, thick=bold, closed=False):
         uv, z = geom.project(P, np.asarray(points, float))
         for a, b in zip(range(len(uv) - (not closed)), [*range(1, len(uv)), 0]):
@@ -39,23 +40,24 @@ def draw(img, P, box, joints, ball, bold=2, lines=True):
         for b in range(a):
             if bin(a ^ b).count("1") == 1:
                 path(box[[a, b]], LINES, bold // 2)
-    for i, X in joints:
+    for i, X, saw in joints:
         for a, b in people.BONES:
-            path(X[[a, b]], YELLOW if i == 0 else WHITE)
+            if saw[a] and saw[b]:
+                path(X[[a, b]], YELLOW if i == 0 else WHITE)
     if ball is not None:
         uv = outline.edge(P[None], ball[0][None], ball[1][None], outline.normals(64))[1][0]
         cv2.polylines(img, [np.round(uv * 16).astype(np.int32)], True, YELLOW, bold, cv2.LINE_AA, 4)
 
 
-def caption(img, words, sub=""):
+def caption(img, words, sub="", size=26):
     p = Image.fromarray(img)
     d = ImageDraw.Draw(p, "RGBA")
-    big, small = ImageFont.load_default(26), ImageFont.load_default(20)
+    big, small = ImageFont.load_default(26), ImageFont.load_default(size)
     wide = max(d.textlength(words, big), d.textlength(sub, small)) + 36
-    d.rectangle([24, H - (92 if sub else 64), 24 + wide, H - 20], fill=(12, 14, 16, 205))
-    d.text((42, H - (84 if sub else 57)), words, WHITE, big)
+    d.rectangle([24, H - (72 + size if sub else 64), 24 + wide, H - 20], fill=(12, 14, 16, 205))
+    d.text((42, H - (64 + size if sub else 57)), words, WHITE, big)
     if sub:
-        d.text((42, H - 50), sub, YELLOW, small)
+        d.text((42, H - 32 - size), sub, YELLOW, small)
     return np.asarray(p)
 
 
@@ -125,12 +127,13 @@ def main(path, *only):
         A = np.array([[c * W / s.size[0], 0, W * (1 - c) / 2], [0, c * H / s.size[1], H * (1 - c) / 2], [0, 0, 1]])
         big = A @ P
         real, lined = [], []
-        for f, x, p in zip(use, live, big):
+        saw = [in_view(s, v, r["timing"], t, X, live) for v, X in zip(r["views"], r["Xs"])]
+        for n, (f, x, p) in enumerate(zip(use, live, big)):
             img = cv2.cvtColor(cv2.warpAffine(movie[f], A[:2], (W, H), flags=cv2.INTER_CUBIC), cv2.COLOR_BGR2RGB)
             real.append(img.copy())
             known = fitted[np.abs(t - x).argmin()]
             seen = [q["solved"] for q in shown["people"] if q["from"] <= (x - t[0]) / STEP <= q["to"]]
-            draw(img, p, box if x < play.get("pylon_down", np.inf) else None, [(i, at(r["Xs"][i], x)) for i in seen], (at(ball, x), at(a, x) / np.linalg.norm(at(a, x))) if known else None)
+            draw(img, p, box if x < play.get("pylon_down", np.inf) else None, [(i, at(r["Xs"][i], x), saw[i][n]) for i in seen], (at(ball, x), at(a, x) / np.linalg.norm(at(a, x))) if known else None)
             lined.append(img)
         hold = np.maximum(1, np.round(SLOW * np.gradient(live))).astype(int)   # so every camera runs at the same slow speed
         # The flight: stands still at the crossing, goes back and through the play again in slow motion, and ends on the crossing.
@@ -147,19 +150,20 @@ def main(path, *only):
         many = np.repeat(np.arange(len(use)), hold)
         for i in many:
             out.send(caption(lined[i], "The original, with our lines, joints and ball").tobytes())
-        for n, i in enumerate(many):                                          # the wipe goes to the middle, back, and all the way
-            u = n / (len(many) - 1)
-            x = int(W * np.interp(u, [0, .1, .3, .45, .6, .8, .95, 1], [1, 1, .35, .35, .8, .3, 0, 0]))
-            img = np.concatenate([real[i][:, :x], ours[i][:, x:]], 1)
+        mid = np.abs(live - cross).argmin()
+        for u in np.linspace(0, 1, 13 * FPS):                                 # the wipe crosses the deciding picture, comes back, and crosses again
+            x = int(W * np.interp(u, [0, .08, .36, .42, .70, .76, 1], [1, 1, 0, 0, 1, 1, 0]))
+            img = np.concatenate([real[mid][:, :x], ours[mid][:, x:]], 1)
             if 1 < x < W - 1:
                 img[:, x - 1:x + 2] = 255
             out.send(caption(img, "Left: the original. Right: our 3D play, same camera, same frame").tobytes())
-        mid = np.abs(live - cross).argmin()
+        for i in many:
+            out.send(caption(ours[i], "Our 3D play, same camera").tobytes())
         for img in [ours[mid]] * int(0.5 * FPS):
             out.send(caption(img, "Our 3D play").tobytes())
         for x, img in zip(moment, ours[len(use):]):
             goal, side = outline.ranges(o, [x])
-            out.send(caption(img, "Our 3D play, free camera", distance(goal[0], side[0], foot if step and x >= step["planted"][0] else None)).tobytes())
+            out.send(caption(img, "Our 3D play, free camera", distance(goal[0], side[0], foot if step and x >= step["planted"][0] else None), 38).tobytes())
         out.close()
         print(f"{name}: {len(use)} pictures of the play", flush=True)
 

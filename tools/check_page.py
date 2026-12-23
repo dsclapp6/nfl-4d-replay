@@ -72,8 +72,15 @@ def check(kind, open_page):
 
     page = open_page(viewport=dict(width=1280, height=800))
     wait(page, READY)
-    wait(page, f"{WIPE} === 50")
-    expect("the opening sweep ends in the middle", True)
+    low, high = 100, 0
+    wait(page, "video.paused && !video.seeking")
+    held = page.evaluate("video.currentTime")
+    while (at := page.evaluate(WIPE)) != 50 or low > 2 or high < 98:
+        low, high = min(low, at), max(high, at) if low < 3 else 0
+        assert page.evaluate("performance.now()") < 60000, f"the opening wipe is stuck at {at}"
+        time.sleep(.03)
+    time.sleep(.5)
+    expect("the opening stops at the marked moment, wipes all the way across, back, and to the middle", page.evaluate(WIPE) == 50 and page.evaluate("video.currentTime") == held)
     for camera in (0, 1):
         page.click(f"[data-camera='{camera}']")
         wait(page, f"document.querySelector('[data-camera=\"{camera}\"]').ariaPressed === 'true' && document.getElementById('wait').hidden")

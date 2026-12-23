@@ -25,11 +25,11 @@
 
 /* the two distances: a band for the range, on a scale of a meter either side of the line */
 .view { position: relative; }
-.read { position: absolute; right: .75rem; bottom: .75rem; width: 19rem; margin: 0; padding: .75rem .9rem .9rem; display: grid; gap: .7rem; background: rgb(13 15 16 / .82); pointer-events: none; }
+.read { position: absolute; right: .75rem; bottom: .75rem; width: 24rem; margin: 0; padding: .75rem .9rem .9rem; display: grid; gap: .7rem; background: rgb(13 15 16 / .82); pointer-events: none; }
 .wide .read { right: auto; left: .75rem; } /* in the wide shot the runner is on the right */
 .read > div { display: grid; }
-.read dt { color: var(--soft); font-size: .875rem; }
-.read dd { margin: 0; font-size: 1.125rem; font-weight: 700; line-height: 1.3; }
+.read dt { color: var(--soft); font-size: 1rem; }
+.read dd { margin: 0; font-size: 1.625rem; font-weight: 700; line-height: 1.3; }
 .gauge { position: relative; height: .5rem; margin-top: .3rem !important; background: rgb(255 255 255 / .16); }
 .gauge::after { content: ""; position: absolute; left: calc(50% - 1px); top: -.2rem; bottom: -.2rem; width: 2px; background: #fff; }
 .gauge i { position: absolute; inset-block: 0; background: var(--bright); }
@@ -52,7 +52,7 @@
 @media (max-width: 48rem) {
   .stage { height: auto; aspect-ratio: 1; }
   .read { position: static; width: auto; grid-template-columns: 1fr 1fr; gap: .5rem 1.25rem; padding: .75rem 0 0; background: none; }
-  .read dd { font-size: 1rem; }
+  .read dd { font-size: 1.25rem; }
   #unseen { grid-column: 1 / -1; }
   #track { flex-basis: 100%; order: -1; }
   .top .btn, .top .tabs button { padding: 0 .7rem; font-size: .875rem; }

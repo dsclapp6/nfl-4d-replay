@@ -7,8 +7,10 @@ const $ = (id) => document.getElementById(id), clamp = (v, a, b) => Math.min(b, 
 const stage = $('stage'), video = $('video'), real = $('real'), g = real.getContext('2d'), canvas = $('replay'), handle = $('handle');
 const NAME = new URLSearchParams(location.search).get('play')?.replace(/[^a-z0-9-]/g, '') || 'pylon-dive';
 const WIDEST = 11;                                               // m: a shot that shows more than this is enlarged around the runner
+const CROSS = [[0, 1], [0.8, 1], [4.8, 0], [5.6, 0], [9.6, 1], [10, 1], [11.6, 0.5]];
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let play, replay, clip, camera = 0, wipe = still ? 0.5 : 0.92, sweep = !still;
+let play, replay, clip, camera = 0, wipe = still ? 0.5 : 1;
+let tour = still ? null : 'film';                                // the opening: the film runs to the marked moment, then the handle crosses that still picture and comes back
 let frame = 0, since = 0, drawn = '', views = [];
 
 const cm = (m) => Math.round(Math.abs(m) * 100);
@@ -39,7 +41,12 @@ function piece() {
 function draw() {
   if (!replay || !clip) return;
   const at = sampleAt(live()), [x, y, w, h] = piece();
-  if (sweep) { wipe += (0.5 - wipe) * 0.045; if (Math.abs(wipe - 0.5) < 0.004) sweep = false; }
+  if (tour === 'film' && clip.live[frame] >= play.zero) cross();
+  if (tour > 0) {                                                // a start time: seconds and where the handle is then, eased in between
+    const s = (performance.now() - tour) / 1000, i = CROSS.findLastIndex(([t]) => t <= s), [[t0, a], [t1, b]] = [CROSS[i], CROSS[i + 1] ?? CROSS[i]], u = t1 > t0 ? (s - t0) / (t1 - t0) : 1;
+    wipe = a + (b - a) * u * u * (3 - 2 * u);
+    if (i === CROSS.length - 1) tour = null;
+  } else if (tour === 'settle') { wipe += (0.5 - wipe) * 0.08; if (Math.abs(wipe - 0.5) < 0.004) { wipe = 0.5; tour = null; } }
   const key = `${at.toFixed(3)}|${frame}|${camera}|${stage.clientWidth}x${stage.clientHeight}`;
   if (key !== drawn) {
     if (drawn.split('|')[0] !== at.toFixed(3)) replay.show(at);
@@ -48,7 +55,7 @@ function draw() {
   const moved = replay.draw(), split = wipe * (1 - replay.loose);
   if ((moved || key !== drawn) && replay.loose < 1) {
     g.drawImage(video, x, y, w, h, 0, 0, real.width, real.height);
-    if ($('lines').checked && !replay.loose) trace(g, real.width, real.height, replay, play, at, real.width / Math.max(700, stage.clientWidth) * (stage.clientWidth < 700 ? 1.3 : 1));
+    if ($('lines').checked && !replay.loose) trace(g, real.width, real.height, replay, play, at, clip.sees?.map((s) => s[frame]), real.width / Math.max(700, stage.clientWidth) * (stage.clientWidth < 700 ? 1.3 : 1));
   }
   drawn = key;
   const cut = `inset(0 0 0 ${(100 * split).toFixed(2)}%)`;
@@ -73,7 +80,12 @@ function read(k) {
 }
 
 // ---- wiping, and letting go of the camera
-const dragTo = (e) => { const r = stage.getBoundingClientRect(); sweep = false; wipe = clamp((e.clientX - r.left) / r.width, 0, 1); };
+/** Stands still on the marked moment and wipes across it, there and back. */
+function cross() { video.pause(); seek(play.zero); if (!still) tour = performance.now(); }
+const settle = () => { if (tour) tour = 'settle'; };             // whoever takes over ends the opening
+$('demo').addEventListener('pointerdown', settle, true);
+addEventListener('keydown', settle, true);
+const dragTo = (e) => { const r = stage.getBoundingClientRect(); tour = null; wipe = clamp((e.clientX - r.left) / r.width, 0, 1); };
 for (const part of [handle, real]) {
   part.addEventListener('pointerdown', (e) => {
     if (e.button || replay?.loose) return;
@@ -83,7 +95,7 @@ for (const part of [handle, real]) {
 }
 handle.addEventListener('keydown', (e) => {
   const to = { ArrowLeft: wipe - 0.05, ArrowRight: wipe + 0.05, Home: 0, End: 1 }[e.key];
-  if (to !== undefined) { e.preventDefault(); e.stopPropagation(); sweep = false; wipe = clamp(to, 0, 1); }
+  if (to !== undefined) { e.preventDefault(); e.stopPropagation(); tour = null; wipe = clamp(to, 0, 1); }
 });
 canvas.addEventListener('keydown', (e) => {
   const turn = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, 6], ArrowDown: [0, -6], '+': [0, 0, 1.15], '=': [0, 0, 1.15], '-': [0, 0, 1 / 1.15] }[e.key];
@@ -124,7 +136,7 @@ async function open(which, from = null) {
   if (from !== null) seek(from);
   $('view').classList.toggle('wide', play.clips.length === 2 && which === 0);
   drawn = ''; said.hidden = true;
-  if (run && !still) video.play().catch(() => {});
+  if (run && !still) video.play().catch(() => { if (tour === 'film') cross(); });
 }
 /** Goes to the picture nearest a live moment. */
 function seek(t) { const i = clip.live.reduce((best, v, k) => Math.abs(v - t) < Math.abs(clip.live[best] - t) ? k : best, 0); player.seek((i + 0.5) / clip.fps); }
@@ -148,7 +160,7 @@ async function start() {
     b.dataset.camera = i; b.onclick = () => open(i, clip ? live() : null);
     $('cameras').append(b);
   });
-  if (play.events.length) { $('moment').hidden = false; $('moment').textContent = play.events[0].label; $('moment').onclick = () => { video.pause(); seek(play.zero); }; }
+  if (play.events.length) { $('moment').hidden = false; $('moment').textContent = play.events[0].label; $('moment').onclick = cross; }
   const then = play.ballAway?.[Math.round(sampleAt(play.zero))];
   if (then) $('verdict').textContent = then[0] < 0 && then[1] > 0
     ? `This clip can't settle the call. When the runner's arm hits the pylon, the front of the ball is anywhere from ${cm(then[1])} cm short of the goal line to ${cm(then[0])} cm past it.`

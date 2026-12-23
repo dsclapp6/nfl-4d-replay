@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 import numpy as np
 from replay4d import calib, call, outline, video
-from replay4d.body import STEP
+from replay4d.body import STEP, in_view
 from replay4d.people import J
 
 PLAYS = Path(__file__).resolve().parent.parent / "web" / "plays"
@@ -114,9 +114,12 @@ def describe(r, c, ball_seen, seens, fps, keep=(), rects={}, span=None):
         people.append(dict(name="Ball carrier" if i == 0 else f"Player {len(people) + 1}", role="carrier" if i == 0 else "other", solved=i,
                            **{"from": int(there[0]), "to": int(there[-1])},
                            joints=np.round(1000 * X @ F).astype(int).ravel().tolist(), seen=seen.ravel().tolist()))
+    clips = [clip(s, r["timing"][s.name], span or (t[0], t[-1]), F, rects.get(s.name)) for s in r["shots"]]
+    for s, one in zip(r["shots"], clips):                                       # per person and picture, one bit for each joint this camera saw
+        one["sees"] = [(in_view(s, r["views"][p["solved"]], r["timing"], t, r["Xs"][p["solved"]], one["live"]) @ (1 << np.arange(len(J)))).tolist() for p in people]
     return dict(t=[float(t[0]), float(t[0] + STEP)], n=len(t), zero=zero, fps=fps, side=int(F[1, 1]), offset=np.round(r["shots"][0].offset, 4).tolist(),
                 ball=np.round(B @ F, 3).tolist(), ballSeen=ball_seen.tolist(), pylonDown=call.knocked(t, B, ball_seen > 0, r["Xs"][0]),
-                events=events, verdict=c["verdict"], call=explain(c, fps), deciding=deciding(c) if e else None, people=people, clips=[clip(s, r["timing"][s.name], span or (t[0], t[-1]), F, rects.get(s.name)) for s in r["shots"]])
+                events=events, verdict=c["verdict"], call=explain(c, fps), deciding=deciding(c) if e else None, people=people, clips=clips)
 
 
 def outlined(r, folder, play, o):

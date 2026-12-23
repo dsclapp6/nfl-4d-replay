@@ -9,8 +9,8 @@ const BONES = `head_top neck,neck shoulder_l,neck shoulder_r,shoulder_l elbow_l,
 const BALL = '#ffd23e', PAINT = 'rgb(255 255 255 / .8)', LIMB = '#fff';
 const steps = (n, f) => Array.from({ length: n + 1 }, (_, i) => f(i / n));
 
-/** g: a 2D canvas, w by h. The camera must be locked to the picture. */
-export function trace(g, w, h, replay, play, sample, scale) {
+/** g: a 2D canvas, w by h. The camera must be locked to the picture. sees: per person, one bit for each joint this camera saw; the others are not drawn. */
+export function trace(g, w, h, replay, play, sample, sees, scale) {
   const { camera, people, beam, pylon } = replay, near = Math.round(sample), s = play.side;
   const at = (p) => { const q = p.clone().project(camera); return [(q.x + 1) / 2 * w, (1 - q.y) / 2 * h]; };
   const line = (points, color, thick, { closed = false, fill } = {}) => {
@@ -25,13 +25,13 @@ export function trace(g, w, h, replay, play, sample, scale) {
   line(steps(40, (u) => new THREE.Vector3(0, 0, -s * 14 * u)), PAINT, 1.5);
   const box = pylon.children[0], half = box.geometry.parameters, corner = (i) => box.localToWorld(new THREE.Vector3((i & 1 ? 1 : -1) * half.width / 2, (i & 2 ? 1 : -1) * half.height / 2, (i & 4 ? 1 : -1) * half.depth / 2));
   if (pylon.rotation.z === 0) for (let i = 0; i < 8; i++) for (const b of [1, 2, 4]) if (!(i & b)) line([corner(i), corner(i | b)], PAINT, 1);       // its fall is drawn, not measured
-  for (const p of people) {
-    if (!p.figure.mesh.visible || sample < p.from || sample > p.to) continue;
-    const joint = (i) => new THREE.Vector3().fromArray(p.points, 3 * i);
-    for (const [a, b] of BONES) line([joint(a), joint(b)], LIMB, 1.6);
+  people.forEach((p, who) => {
+    if (!p.figure.mesh.visible || sample < p.from || sample > p.to) return;
+    const joint = (i) => new THREE.Vector3().fromArray(p.points, 3 * i), saw = (i) => !sees || sees[who] >> i & 1, bones = BONES.filter((b) => b.every(saw));
+    for (const [a, b] of bones) line([joint(a), joint(b)], LIMB, 1.6);
     g.fillStyle = LIMB;
-    for (const i of new Set(BONES.flat())) { g.beginPath(); g.arc(...at(joint(i)), 2.4 * scale, 0, 7); g.fill(); }
-  }
+    for (const i of new Set(bones.flat())) { g.beginPath(); g.arc(...at(joint(i)), 2.4 * scale, 0, 7); g.fill(); }
+  });
   if (!beam.visible) return;
   const floor = beam.points.map((p) => p.clone().setY(0)), range = play.ballRange?.[near];
   if (range) line(widen(floor, range, floor.map((p) => p.clone())), BALL, 1, { closed: true, fill: 'rgb(255 210 62 / .16)' });
