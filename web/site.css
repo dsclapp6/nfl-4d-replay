@@ -73,3 +73,6 @@
 #goal { font-size: 1.625rem; font-weight: 700; line-height: 1.2; }
 #why { color: var(--soft); line-height: 1.45; }
 #verdict:focus { outline: 0; }
+#read.running, #slip:disabled, #slip:disabled + p { visibility: hidden; }
+.loose #cameras { display: none; }
+#look { margin-left: auto; }

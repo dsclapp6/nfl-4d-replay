@@ -19,7 +19,9 @@ const LENS = 32, NEAR = 0.2, FAR = 1200;                        // degrees and m
 // Where the loose camera can jump to, in m from the corner of the goal line: what it looks at and where it stands,
 // each as [downfield, up, toward the outside].
 const VIEWS = { goal: [[0, 0.38, -0.1], [0.02, 0.5, -2.7]], above: [[0, 0, 0], [0.01, 3.4, 0.02]], pylon: [[0.1, 0.35, 0], [-2.4, 0.75, -1.4]] };
-const LEAVE = 1.1;                                              // s to glide between the two
+const LEAVE = 1.7;                                              // s to glide between the two
+const CHASE = 5.2;                                              // m from the runner while the camera follows him
+const lift = (turn, e) => 0.75 * Math.min(1, Math.abs(turn) / 2) * Math.sin(Math.PI * e);      // a long way round goes over the top, where left and right stay clear
 
 export async function makeReplay(canvas, { small = false } = {}) {
   const [body, helmet] = await Promise.all([fetch('assets/body.json').then((r) => r.json()).then(shod), new GLTFLoader().loadAsync('assets/helmet.glb').then((g) => g.scene)]);
@@ -148,27 +150,39 @@ export async function makeReplay(canvas, { small = false } = {}) {
     const from = free.position.clone().sub(controls.target), to = stand.sub(look), wide = Math.max(1, 1.25 / free.aspect);
     flight = { look0: controls.target.clone(), look, a: new THREE.Spherical().setFromVector3(from), b: new THREE.Spherical().setFromVector3(to.multiplyScalar(wide)), u: 0 };
     pin = look;
-    ghost = name === 'above' ? 0.35 : 1; show(at);               // from above he covers the ball
+    ghost = name === 'above' ? 0.14 : 1; show(at);               // from above he covers the ball
     if (goal && !matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     flight.u = 1; fly(0);
     if (!goal) leave();
   }
+  /** Lets go of a chosen view and keeps the runner in the picture, seen from the same side. */
+  function chase() {
+    pin = null; ghost = 1;
+    const a = new THREE.Spherical().setFromVector3(free.position.clone().sub(controls.target)), b = a.clone();
+    b.radius = CHASE * Math.max(1, 1.25 / free.aspect); b.phi = Math.max(a.phi, 1.25);
+    flight = { look0: controls.target.clone(), a, b, u: 0 };
+    show(at);
+  }
   function fly(dt) {
     if (!flight) return;
     flight.u = Math.min(1, flight.u + dt / LEAVE);
-    const { a, b, look0, look, u } = flight, e = smooth(u), turn = Math.atan2(Math.sin(b.theta - a.theta), Math.cos(b.theta - a.theta));
+    const { a, b, look0, look = runner(), u } = flight, e = smooth(u), turn = Math.atan2(Math.sin(b.theta - a.theta), Math.cos(b.theta - a.theta));
     controls.target.lerpVectors(look0, look, e); middle = controls.target.clone();
-    free.position.setFromSphericalCoords(a.radius + (b.radius - a.radius) * e, a.phi + (b.phi - a.phi) * e, a.theta + turn * e).add(controls.target);
+    free.position.setFromSphericalCoords(a.radius + (b.radius - a.radius) * e, Math.max(0.05, a.phi + (b.phi - a.phi) * e - lift(turn, e)), a.theta + turn * e).add(controls.target);
     dirty = true;
     if (u === 1) flight = null;
   }
 
-  /** Keeps the loose camera beside the runner: where the hips are, averaged over half a second. */
-  function follow() {
-    if (pin) return;
+  /** Where the runner's hips are, averaged over half a second. */
+  function runner() {
     const next = new THREE.Vector3(), p = people[0], span = 8;
     for (let i = -span; i <= span; i++) next.add(new THREE.Vector3().fromArray(p.path, J3 * Math.round(clamp(at + i, p.from, p.to)) + HIP));
-    next.divideScalar(2 * span + 1).setY(0.55);
+    return next.divideScalar(2 * span + 1).setY(0.55);
+  }
+  /** Keeps the loose camera beside him. */
+  function follow() {
+    if (pin || flight) return;
+    const next = runner();
     free.position.add(next).sub(middle); controls.target.copy(next);
     middle = next;
   }
@@ -214,7 +228,7 @@ export async function makeReplay(canvas, { small = false } = {}) {
     const lens = 1 / Math.tan(THREE.MathUtils.degToRad(LENS / 2)), ours = solved.lens.elements, wide = ours[5];
     const away = far * (near / far) ** e, zoom = wide / far * (lens / near / (wide / far)) ** e * away / wide;
     const s = new THREE.Spherical().setFromVector3(from), t = new THREE.Spherical().setFromVector3(to), turn = Math.atan2(Math.sin(t.theta - s.theta), Math.cos(t.theta - s.theta));
-    camera.position.setFromSphericalCoords(away, s.phi + (t.phi - s.phi) * e, s.theta + turn * e).add(middle);
+    camera.position.setFromSphericalCoords(away, Math.max(0.05, s.phi + (t.phi - s.phi) * e - lift(turn, e)), s.theta + turn * e).add(middle);
     // How far the filming camera looked past the runner fades out along the way.
     const looking = (eye) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(eye, middle, new THREE.Vector3(0, 1, 0)));
     const off = looking(solved.eye).invert().multiply(solved.turn);
@@ -257,9 +271,9 @@ export async function makeReplay(canvas, { small = false } = {}) {
     return true;
   }
 
-  const api = { load, show, through, leave, back, view, edge, draw, resize, scene, camera, renderer, beam, ball,
+  const api = { load, show, through, leave, back, view, chase, edge, draw, resize, scene, camera, renderer, beam, ball,
     get people() { return people; }, get trail() { return trail; }, get pylon() { return pylon; },
-    get loose() { return smooth(loose); }, get wantsLoose() { return goal === 1; },
+    get loose() { return smooth(loose); }, get wantsLoose() { return goal === 1; }, get pinned() { return pin !== null; },
     /** How solid the players are, from 0 to 1. */
     set solid(v) { clear = v; if (play) show(at); },
     /** Moves the ball, and the runner with it, through the area it could be in: -1 to 1. */

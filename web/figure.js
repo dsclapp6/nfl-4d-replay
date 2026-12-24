@@ -87,10 +87,11 @@ function bulge(g) {
 /** The body model is barefoot. This swaps each foot for a shoe drawn round its outline, moved by the same bone. */
 export function shod(body) {
   const part = body.parts.indexOf('shoe'), from = 3 * body.groups.slice(0, part).reduce((a, b) => a + b, 0), faces = body.faces.slice(from, from + 3 * body.groups[part]);
-  const out = { ...body, positions: [...body.positions], skin: [...body.skin], weights: [...body.weights] }, made = [], RINGS = 16, ROUND = 20;
+  const out = { ...body, positions: [...body.positions], skin: [...body.skin], weights: [...body.weights], soles: 0 }, made = [], RINGS = 16, ROUND = 20;
   for (const side of 'lr') {
     const spots = [...new Set(faces)].map((i) => body.positions.slice(3 * i, 3 * i + 3)).filter((p) => (p[0] > 0) === (side === 'l'));
     const ends = [Math.min(...spots.map((p) => p[2])) - 40, Math.max(...spots.map((p) => p[2])) + 50], sole = Math.min(...spots.map((p) => p[1])) - 70;
+    out.soles = sole / 1e4;
     const first = out.positions.length / 3, bone = body.bones.indexOf(`foot_${side}`);
     for (let r = 0; r < RINGS; r++) {
       const u = r / (RINGS - 1), z = ends[0] + u * (ends[1] - ends[0]), near = spots.filter((p) => Math.abs(p[2] - z) < 260);
@@ -124,7 +125,7 @@ function digits(text = '27') {
 
 /** The model's clothes end along the edges of its triangles, in a zigzag. This ends them along a straight line on the resting
  *  body instead: shader code for each part, that picks the color by which side of the hem a spot is on. */
-function hems(joints, colors) {
+function hems(joints, colors, soles) {
   const plain = (part) => `vec3(${new THREE.Color(colors[part]).toArray().map((x) => x.toFixed(4))})`;
   const color = (part) => (part === 'jersey' && colors.stripe ? `mix(${plain('jersey')}, ${plain('stripe')}, smoothstep(-0.12, 0.12, sin(vCloth.x * 82.0)))` : plain(part));      // an official's shirt
   const above = (at, high, low) => `diffuseColor.rgb = mix(${color(low)}, ${color(high)}, smoothstep(-1.0, 1.0, (vCloth.y - ${at}) / max(fwidth(vCloth.y), 1e-5)));`;
@@ -134,7 +135,7 @@ function hems(joints, colors) {
     diffuseColor.rgb = mix(${color('jersey')}, ${color('skin')}, smoothstep(-1.0, 1.0, (down - 0.6) / max(fwidth(down), 1e-5)));
   }`;
   const waist = above('0.18', 'jersey', 'pants'), knee = above('-0.357', 'pants', 'sock');
-  return { skin: sleeve, jersey: `${sleeve} else { ${waist} }`, pants: `if (vCloth.y > 0.0) { ${waist} } else { ${knee} }`, sock: knee };
+  return { skin: sleeve, jersey: `${sleeve} else { ${waist} }`, pants: `if (vCloth.y > 0.0) { ${waist} } else { ${knee} }`, sock: knee, shoe: `diffuseColor.rgb = mix(vec3(0.09), diffuseColor.rgb, smoothstep(-1.0, 1.0, (vCloth.y - ${(soles + 0.022).toFixed(4)}) / max(fwidth(vCloth.y), 1e-5)));` };
 }
 
 export class Figure {
@@ -152,8 +153,8 @@ export class Figure {
     body.groups.forEach((count, i) => { g.addGroup(at, count * 3, i); at += count * 3; });
 
     this.guess = { value: new Float32Array(this.names.length) };
-    const seams = hems(body.joints, colors);
-    this.materials = body.parts.map((part) => this.material(colors[part], part === 'shoe' ? 0.4 : part === 'skin' ? 0.6 : 0.85, part === 'jersey' ? 0.011 : part === 'pants' ? 0.006 : 0, part === 'jersey' && digits(number), colors.number, seams[part] ?? ''));
+    const seams = hems(body.joints, colors, body.soles);
+    this.materials = body.parts.map((part) => this.material(colors[part], part === 'shoe' ? 0.8 : part === 'skin' ? 0.6 : 0.85, part === 'jersey' ? 0.011 : part === 'pants' ? 0.006 : 0, part === 'jersey' && digits(number), colors.number, seams[part] ?? ''));
     this.mesh = new THREE.SkinnedMesh(g, this.materials);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = this.mesh.receiveShadow = true;
@@ -200,11 +201,12 @@ export class Figure {
     m.onBeforeCompile = (s) => {                    // guessed body parts fade to grey
       s.uniforms.guess = this.guess;
       if (digits) s.uniforms.digits = { value: digits };
-      s.vertexShader = `uniform float guess[${this.names.length}];\nvarying float vGuess;\nvarying vec3 vCloth;\n` + s.vertexShader.replace('#include <skinning_vertex>',
-        '#include <skinning_vertex>\nvCloth = position;\nvGuess = skinWeight.x * guess[int(skinIndex.x)] + skinWeight.y * guess[int(skinIndex.y)] + skinWeight.z * guess[int(skinIndex.z)];');
+      s.vertexShader = `uniform float guess[${this.names.length}];\nvarying float vGuess;\nvarying vec3 vCloth;\nvarying float vFlat;\n` + s.vertexShader.replace('#include <skinning_vertex>',
+        '#include <skinning_vertex>\nvCloth = position;\nvFlat = abs(normal.z);\nvGuess = skinWeight.x * guess[int(skinIndex.x)] + skinWeight.y * guess[int(skinIndex.y)] + skinWeight.z * guess[int(skinIndex.z)];');
       s.fragmentShader = `varying float vGuess;
         ${digits ? `uniform sampler2D digits;\nconst vec3 inkColor = vec3(${new THREE.Color(ink).toArray().map((x) => x.toFixed(4))});` : ''}
         varying vec3 vCloth;
+        varying float vFlat;
         float h3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
         float n3(vec3 p) {
           vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -223,8 +225,8 @@ export class Figure {
         `#include <color_fragment>
         ${hem}
         ${digits ? `{                               // the number, printed through the resting body from the front and from the back
-          vec2 q = vec2((vCloth.z > 0.0 ? 1.0 : -1.0) * vCloth.x, vCloth.y - 0.39) / vec2(0.27, 0.25) + 0.5;
-          if (min(q.x, q.y) > 0.0 && max(q.x, q.y) < 1.0) { diffuseColor.rgb = mix(diffuseColor.rgb, inkColor, smoothstep(0.25, 0.75, texture2D(digits, q).r)); }
+          vec2 q = vec2((vCloth.z > 0.0 ? 1.0 : -1.0) * vCloth.x, vCloth.y - 0.39) / vec2(0.23, 0.25) + 0.5;
+          if (min(q.x, q.y) > 0.0 && max(q.x, q.y) < 1.0) { diffuseColor.rgb = mix(diffuseColor.rgb, inkColor, smoothstep(0.25, 0.75, texture2D(digits, q).r) * smoothstep(0.35, 0.5, vFlat)); }
         }` : ''}
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.31, 0.32), 0.85 * vGuess);`);
     };

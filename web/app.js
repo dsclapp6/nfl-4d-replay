@@ -8,7 +8,7 @@ const stage = $('stage'), video = $('video'), real = $('real'), g = real.getCont
 const NAME = new URLSearchParams(location.search).get('play')?.replace(/[^a-z0-9-]/g, '') || 'pylon-dive';
 const WIDEST = 11;                                               // m: a shot that shows more than this is enlarged around the runner
 const CROSS = [[0, 1], [0.3, 1], [2.3, 0], [2.7, 0]];
-const GLIDE = 1500;                                              // ms the 3D play takes from the pylon to the moment that decides
+const GLIDE = 1700;                                              // ms the 3D play takes from the pylon to the moment that decides
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let play, replay, clip, camera = 0, wipe = 1;
 let tour = still ? null : 'film';                                // the opening: the film runs to the marked moment, and waits for the visitor's call. The handle then crosses that still picture
@@ -18,7 +18,7 @@ let frame = 0, since = 0, drawn = '', views = [];
 
 const cm = (m) => Math.round(Math.abs(m) * 100);
 /** A range in words. lo, hi: m before the line; below 0 it is past it. */
-const words = ([lo, hi], before, after) => lo >= 0 ? `${cm(lo)} to ${cm(hi)} cm ${before}` : hi <= 0 ? `${cm(hi)} to ${cm(lo)} cm ${after}` : `${cm(hi)} cm ${before} to ${cm(lo)} cm ${after}`;
+const words = ([lo, hi], before, after) => lo >= 0 ? `${cm(lo)} to ${cm(hi)} cm ${before} of` : hi <= 0 ? `${cm(hi)} to ${cm(lo)} cm ${after}` : `${cm(hi)} cm ${before} to ${cm(lo)} cm ${after}`;
 const sampleAt = (live) => (live - play.t[0]) / (play.t[1] - play.t[0]);
 
 // ---- time. The film's own frame while the two are lined up, and a gliding clock once the camera is loose.
@@ -41,7 +41,7 @@ function live() {
 
 /** Ends a glide where it was going, with the film on the same picture. */
 function land() { if (glide && !glide.over) { glide.over = true; seek(glide.b); } }
-video.addEventListener('play', () => { glide = null; });
+video.addEventListener('play', () => { glide = null; if (replay?.pinned) { look(); replay.chase(); } });      // a chosen view stands still, so the runner would leave the picture
 
 // ---- the picture
 /** The piece of the film that fills the stage. It follows the runner where it cannot show everything. */
@@ -74,7 +74,8 @@ function draw() {
   if (replay.loose === 1 && wipe === 0) wipe = 0.5;               // the way back to the clip shows both
   const cut = `inset(0 0 0 ${(100 * split).toFixed(2)}%)`;
   if (canvas.style.clipPath !== cut) { canvas.style.clipPath = cut; handle.style.left = `${100 * split}%`; handle.setAttribute('aria-valuenow', Math.round(100 * wipe)); }
-  read(Math.round(at));
+  $('read').classList.toggle('running', !video.paused);
+  read(Math.round(glide ? sampleAt(glide.b) : at));
 }
 
 /** The front of the ball: the range that holds it 9 times out of 10, or the one place it was moved to. */
@@ -123,7 +124,7 @@ function look(name) {
   if (name) replay?.view(name);
   document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === name));
 }
-const settle = () => { land(); if (tour > 0) judge('nfl'); else if (tour) tour = 'settle'; };      // whoever takes over ends the opening, and still gets the answer
+const settle = () => { if (glide) { land(); draw(); } if (tour > 0) judge('nfl'); else if (tour) tour = 'settle'; };      // whoever takes over ends the opening, and still gets the answer
 $('demo').addEventListener('pointerdown', settle, true);
 addEventListener('keydown', settle, true);
 const dragTo = (e) => { const r = stage.getBoundingClientRect(); tour = null; wipe = clamp((e.clientX - r.left) / r.width, 0, 1); };

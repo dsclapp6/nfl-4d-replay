@@ -273,6 +273,8 @@ The page now asks for your call first. After the wipe it goes to the goal line, 
 
 A second reviewer said the best moment glitched: half the film snapped back just as the camera took off. The page had been jumping to the deciding moment and resetting the wipe in the same instant. Now the play runs on in slow motion while the camera flies, so you see the pylon go over on the way. The goal-line view also moved to the inside of the field, because from outside the falling pylon hid the ball. The runner's helmet was too big and his number too thin, which only showed up close, so both were redrawn to match the film.
 
+Tested again, it had three new faults. Pressing Play after the answer showed an empty corner until the runner came through, so the camera now follows him while the play runs. The camera used to swing round behind his feet to the other side, and you lost track of which way he was diving; it now goes over the top. And a slider moved during that flight sprang back when it landed.
+
 ### Was it a touchdown? (still open)
 
 Half of the question has an answer. The ball reached the pylon before anything touched down out of bounds in every rebuild, by about a tenth of a second. The free hand was still in the air.
