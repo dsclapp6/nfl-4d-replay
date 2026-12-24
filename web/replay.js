@@ -6,16 +6,19 @@ import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { Figure, JOINTS, shod } from './figure.js';
-import { buildBeam } from './beam.js';
+import { buildBeam, buildSheet } from './beam.js';
 import { buildBall, buildField, buildLight, buildPylon, buildStands } from './field.js';
 
 const COLORS = { skin: '#8a5a3c', jersey: '#1d4a94', pants: '#c9ccd0', sock: '#e6e7e8', shoe: '#1b1c1e', glove: '#e9eaeb', helmet: '#1d4a94', number: '#f2f3f4' };
 const J3 = JOINTS.length * 3, HIP = 3 * JOINTS.indexOf('pelvis');
 const GRIP = 0.155, HELD = 0.32;                                // m from the wrist to the middle of a held ball, and how near a measured ball counts as held
-const FALL = 7;                                                 // live frames the pylon takes to go down. The fall is drawn, not measured
+const FALL = 2.25;                                              // live frames the pylon takes to go down, read off the film along with the way it falls
 const clamp = THREE.MathUtils.clamp, smooth = (u) => u * u * (3 - 2 * u);
 
 const LENS = 32, NEAR = 0.2, FAR = 1200;                        // degrees and m: the loose camera
+// Where the loose camera can jump to, in m from the corner of the goal line: what it looks at and where it stands,
+// each as [downfield, up, toward the outside].
+const VIEWS = { goal: [[0, 0.35, 0], [0.02, 0.6, 3.3]], above: [[0, 0, 0], [0.01, 3.4, 0.02]], pylon: [[0.5, 0.4, -0.1], [-3.4, 0.7, 0.9]] };
 const LEAVE = 1.1;                                              // s to glide between the two
 
 export async function makeReplay(canvas, { small = false } = {}) {
@@ -42,10 +45,11 @@ export async function makeReplay(canvas, { small = false } = {}) {
 
   let sure = 2;                                                 // cameras that must have seen a thing for it to count as measured. A play filmed from one side only says 1
   let play, set, people = [], pylon, trail, at = 0, dirty = true, held = false, clear = 1;
+  let ghost = 1, pin = null, flight = null, slip = 0, sheet;                // pin: what a chosen view looks at. slip: -1 to 1, the ball moved along the direction it is least sure in
   let solved = null, loose = 0, goal = 0, middle = new THREE.Vector3();      // solved: the filming camera. loose: 0 locked to it, 1 free
   controls.addEventListener('start', () => { held = true; });
   controls.addEventListener('end', () => { held = false; });
-  controls.addEventListener('change', () => { dirty = true; if (held && !goal) leave(); });
+  controls.addEventListener('change', () => { dirty = true; if (held) flight = null; if (held && !goal) leave(); });
   // Zoomed out all the way, the wheel scrolls the page again. This listens on the element around the canvas: with one on the
   // canvas alone, Safari's engine scrolled the page and zoomed at once.
   canvas.parentElement.addEventListener('wheel', (e) => {
@@ -59,7 +63,7 @@ export async function makeReplay(canvas, { small = false } = {}) {
     sure = play.sure ?? 2;
     scene.add(set = new THREE.Group());
     pylon = buildPylon(play.side, play.pylon ?? undefined);
-    set.add(buildField(play.offset, play.side, small, play.field), buildLight(small, play.side, play.field?.cloudy), buildStands(play.side), pylon);
+    set.add(buildField(play.offset, play.side, small, play.field), buildLight(small, play.side, play.field?.cloudy), buildStands(play.side), pylon, sheet = buildSheet(play.side));
     people = play.people.map((p) => {
       const n = play.n, figure = new Figure(body, helmet, { ...COLORS, ...play.colors, ...p.colors }, p.number), path = new Float32Array(p.joints.length), guess = new Float32Array(p.seen.length);
       for (let i = 0; i < path.length; i += 3) { path[i] = p.joints[i] / 1000; path[i + 1] = p.joints[i + 2] / 1000; path[i + 2] = -p.joints[i + 1] / 1000; }
@@ -92,10 +96,12 @@ export async function makeReplay(canvas, { small = false } = {}) {
     const here = at = clamp(sample, 0, play.n - 1);
     const k = Math.min(Math.floor(at), play.n - 2), f = at - k, near = Math.round(at);
     spot.copy(moment(play.ball, k, f));
+    const aside = astray(play.ballRange?.[near]);
+    spot.add(aside);
     people.forEach((p, who) => {
       const at = who ? here : clamp(here, p.from, p.to), k = Math.min(Math.floor(at), play.n - 2), f = at - k;
       const before = J3 * Math.max(k - 1, 0), now = J3 * k, next = now + J3, after = J3 * Math.min(k + 2, play.n - 1);
-      for (let i = 0; i < J3; i++) p.points[i] = curve(p.path[before + i], p.path[now + i], p.path[next + i], p.path[after + i], f);
+      for (let i = 0; i < J3; i++) p.points[i] = curve(p.path[before + i], p.path[now + i], p.path[next + i], p.path[after + i], f) + (who || i % 3 === 1 ? 0 : i % 3 ? aside.z : aside.x);      // the runner moves with the ball
       for (let i = 0; i < JOINTS.length; i++) p.now[i] = p.guess[k * JOINTS.length + i] * (1 - f) + p.guess[(k + 1) * JOINTS.length + i] * f;
       let hand = null;
       if (who === 0 && play.ballSeen[near]) {                   // a ball in the hand is drawn in the hand, a few cm from where it was measured
@@ -105,7 +111,7 @@ export async function makeReplay(canvas, { small = false } = {}) {
         else if (gap < HELD) hand = spot.sub(wrist).multiplyScalar(GRIP / Math.max(gap, 1e-3)).add(wrist).clone();
       }
       p.figure.pose(p.points, p.now, hand);
-      p.figure.fade(p.solid = clear * (who ? clamp(Math.min(at - p.from, p.to - at) / 4 + 0.25, 0, 1) : Number(Math.abs(at - here) < 4)));      // others fade in and out where the cameras pick them up and lose them; the runner holds still for the odd frame at either end
+      p.figure.fade(p.solid = clear * (who ? 1 : ghost) * (who ? clamp(Math.min(at - p.from, p.to - at) / 4 + 0.25, 0, 1) : Number(Math.abs(at - here) < 4)));      // others fade in and out where the cameras pick them up and lose them; the runner holds still for the odd frame at either end
     });
     ball.position.copy(spot);
     const j = people[0].figure.joints, side = j.wrist_l.distanceTo(spot) < j.wrist_r.distanceTo(spot) ? 'l' : 'r';
@@ -113,7 +119,8 @@ export async function makeReplay(canvas, { small = false } = {}) {
     if (play.ballAxis) ball.lookAt(spot.clone().add(moment(play.ballAxis, k, f)));
     else if (across.lengthSq() > 1e-4) ball.lookAt(spot.clone().add(across));
     beam.visible = Boolean(play.ballAxis) && play.ballSeen[near] >= sure;
-    if (beam.visible) beam.place(spot, moment(play.ballAxis, k, f).normalize(), play.ballRange?.[near]);
+    if (beam.visible) beam.place(spot, moment(play.ballAxis, k, f).normalize(), play.ballRange?.[near], aside);
+    sheet.lit(beam.visible && edge() < 0);
     ball.traverse((o) => { if (o.isMesh) o.material.opacity = play.ballSeen[near] < sure ? 0.5 : 1; });
     ball.visible = play.ballSeen[near] > 0;                     // never show a ball nobody saw
     if (trail) {
@@ -121,13 +128,46 @@ export async function makeReplay(canvas, { small = false } = {}) {
       trail.geometry.setDrawRange(0, i < 0 ? 0 : 36 * Math.round(300 * trail.known[i][1]));
     }
     const fall = play.pylonDown == null ? 0 : clamp((play.t[0] + at * (play.t[1] - play.t[0]) - play.pylonDown) / FALL, 0, 1);
-    pylon.rotation.z = fall * fall * Math.PI / 2;
+    pylon.quaternion.setFromAxisAngle(new THREE.Vector3(play.side, 0, 1).normalize(), fall ** 1.3 * Math.PI / 2);      // toward the end zone and out of bounds
     follow();
     renderer.shadowMap.needsUpdate = dirty = true;
   }
 
+  /** How far the ball is moved now: `slip` of the way to the end of the area it could be in, +1 the farthest past the goal line. */
+  function astray(range) {
+    if (!slip || !range) return new THREE.Vector3();
+    const [xx, xy, yy] = range, turn = Math.atan2(2 * xy, xx - yy) / 2, far = Math.sqrt((xx + yy) / 2 + Math.hypot((xx - yy) / 2, xy)) * slip * (Math.cos(turn) > 0 ? -1 : 1);
+    return new THREE.Vector3(far * Math.cos(turn), 0, -far * Math.sin(turn));
+  }
+  /** From the ball's nearest point to the goal line, in m. Below 0 it is past it. */
+  function edge() { return Math.min(...beam.points.map((p) => p.x)); }
+
+  /** Flies the loose camera to one of VIEWS. */
+  function view(name) {
+    const [look, stand] = VIEWS[name].map(([x, y, z]) => new THREE.Vector3(x, y, z * play.side));
+    const from = free.position.clone().sub(controls.target), to = stand.sub(look), wide = Math.max(1, 1.25 / free.aspect);
+    flight = { look0: controls.target.clone(), look, a: new THREE.Spherical().setFromVector3(from), b: new THREE.Spherical().setFromVector3(to.multiplyScalar(wide)), u: 0 };
+    pin = look;
+    ghost = name === 'above' ? 0.35 : 1; seethrough(true); show(at);               // from above he covers the ball
+    if (goal && !matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    flight.u = 1; fly(0);
+    if (!goal) leave();
+  }
+  /** The pylon stands between these views and the ball. */
+  function seethrough(on) { const m = pylon.children[0].material; m.transparent = on; m.opacity = on ? 0.4 : 1; m.depthWrite = !on; m.needsUpdate = true; }
+  function fly(dt) {
+    if (!flight) return;
+    flight.u = Math.min(1, flight.u + dt / LEAVE);
+    const { a, b, look0, look, u } = flight, e = smooth(u), turn = Math.atan2(Math.sin(b.theta - a.theta), Math.cos(b.theta - a.theta));
+    controls.target.lerpVectors(look0, look, e); middle = controls.target.clone();
+    free.position.setFromSphericalCoords(a.radius + (b.radius - a.radius) * e, a.phi + (b.phi - a.phi) * e, a.theta + turn * e).add(controls.target);
+    dirty = true;
+    if (u === 1) flight = null;
+  }
+
   /** Keeps the loose camera beside the runner: where the hips are, averaged over half a second. */
   function follow() {
+    if (pin) return;
     const next = new THREE.Vector3(), p = people[0], span = 8;
     for (let i = -span; i <= span; i++) next.add(new THREE.Vector3().fromArray(p.path, J3 * Math.round(clamp(at + i, p.from, p.to)) + HIP));
     next.divideScalar(2 * span + 1).setY(0.55);
@@ -151,17 +191,18 @@ export async function makeReplay(canvas, { small = false } = {}) {
 
   /** The loose camera starts out in line with the filming one, only closer. */
   function begin() {
-    if (!solved || goal || loose || held) return;
+    if (!solved || goal || loose || held || flight || pin) return;
     free.position.copy(solved.eye).sub(controls.target).setLength(clamp(9.5 / free.aspect, 5, 11)).add(controls.target);
     controls.update();
   }
   function leave() { goal = 1; controls.enableZoom = true; canvas.style.touchAction = 'none'; dirty = true; api.onmove?.(true); }
-  function back() { goal = 0; controls.enableZoom = false; canvas.style.touchAction = 'pan-y'; dirty = true; api.onmove?.(false); }
+  function back() { goal = 0; pin = flight = null; ghost = 1; seethrough(false); show(at); controls.enableZoom = false; canvas.style.touchAction = 'pan-y'; dirty = true; api.onmove?.(false); }
   canvas.style.touchAction = 'pan-y';                           // locked to the clip, an upward swipe still scrolls the page
 
   /** Puts the camera between the filming one and the loose one. The players keep their size while the lens changes. */
   function aim(dt) {
     begin();
+    fly(dt);
     controls.update();
     if (loose !== goal) {
       loose = matchMedia('(prefers-reduced-motion: reduce)').matches ? goal : clamp(loose + Math.sign(goal - loose) * dt / LEAVE, 0, 1);
@@ -202,7 +243,7 @@ export async function makeReplay(canvas, { small = false } = {}) {
   function aside(p) {
     const hip = new THREE.Vector3().fromArray(p.points, HIP), way = ball.position.clone().sub(camera.position), far = way.length();
     const along = hip.clone().sub(camera.position).dot(way.normalize()), off = hip.distanceTo(way.multiplyScalar(along).add(camera.position));
-    const blocks = along < far - 0.3 ? clamp((1.1 - off) / 0.4, 0, 1) * loose : 0, now = p.solid * (1 - 0.8 * blocks);
+    const blocks = along < far - 0.3 ? clamp((1.1 - off) / 0.4, 0, 1) * loose : 0, now = p.solid * (1 - blocks);
     if (Math.abs(now - p.figure.materials[0].opacity) > 0.005) { p.figure.fade(now); renderer.shadowMap.needsUpdate = true; }
   }
 
@@ -218,17 +259,20 @@ export async function makeReplay(canvas, { small = false } = {}) {
     return true;
   }
 
-  const api = { load, show, through, leave, back, draw, resize, scene, camera, renderer, beam, ball,
+  const api = { load, show, through, leave, back, view, edge, draw, resize, scene, camera, renderer, beam, ball,
     get people() { return people; }, get trail() { return trail; }, get pylon() { return pylon; },
     get loose() { return smooth(loose); }, get wantsLoose() { return goal === 1; },
     /** How solid the players are, from 0 to 1. */
     set solid(v) { clear = v; if (play) show(at); },
+    /** Moves the ball, and the runner with it, through the area it could be in: -1 to 1. */
+    set slip(v) { slip = v; if (play) show(at); }, get slip() { return slip; },
     /** Turn and zoom with the keyboard: degrees to the side, degrees up, and times closer. */
     turn(side, up, closer = 1) {
       const s = new THREE.Spherical().setFromVector3(free.position.clone().sub(controls.target));
       s.theta += side * Math.PI / 180; s.phi = clamp(s.phi - up * Math.PI / 180, 0.05, controls.maxPolarAngle);
       s.radius = clamp(s.radius / closer, controls.minDistance, controls.maxDistance);
       free.position.setFromSpherical(s).add(controls.target);
+      flight = null;
       if (!goal) leave();
       dirty = true;
     } };

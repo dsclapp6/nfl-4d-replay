@@ -28,6 +28,16 @@ export function widen(points, [xx, xy, yy], out) {
   return out;
 }
 
+/** An upright sheet of light on the front edge of the goal line, from the pylon into the field. */
+export function buildSheet(side) {
+  const g = new THREE.PlaneGeometry(3.6, 0.9).rotateY(Math.PI / 2).translate(0, 0.45 + FLOOR, -side * 1.71);
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array([1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1]), 4));
+  const sheet = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+  sheet.lit = (past) => { sheet.material.color.set(past ? '#ffd23e' : '#ffffff'); sheet.material.opacity = past ? 0.4 : 0.25; };
+  sheet.lit(false);
+  return sheet;
+}
+
 export function buildBeam(color = '#ffd23e') {
   const beam = new THREE.Group(), points = rim(new THREE.Vector3(), new THREE.Vector3(1, 0, 0));
   const strip = (material) => {
@@ -53,13 +63,15 @@ export function buildBeam(color = '#ffd23e') {
   beam.add(wide);
   const pushed = points.map((p) => p.clone());
   beam.points = points;
-  beam.place = (center, axis, range) => {
+  /** aside: how far the ball is drawn from where it was measured. The area it could be in stays put. */
+  beam.place = (center, axis, range, aside = { x: 0, z: 0 }) => {
     rim(center, axis, points);
     far.visible = wide.visible = Boolean(range);
     if (range) {
       const e = far.geometry.attributes.position, h = wide.geometry.attributes.position;
       widen(points, range, pushed).forEach((p, k) => {
         const x = Math.cos(2 * Math.PI * k / N) * LINE / 2, z = Math.sin(2 * Math.PI * k / N) * LINE / 2;
+        p.x -= aside.x; p.z -= aside.z;
         e.setXYZ(2 * k, p.x - x, FLOOR, p.z - z); e.setXYZ(2 * k + 1, p.x + x, FLOOR, p.z + z); h.setXYZ(k, p.x, FLOOR - 0.002, p.z);
       });
       e.needsUpdate = h.needsUpdate = true;

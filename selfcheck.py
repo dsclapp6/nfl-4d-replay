@@ -453,6 +453,15 @@ both = {str(f): oneway.ring(P[f], c[f], a, -1)[[0, 15, 30, 50]].tolist() for f i
 two = oneway.fit(P, t, dict(stripe=rings, far=both), t, c + off, also=spots, tries=((0.3, -0.1),))
 assert np.linalg.norm(two["ball"] - c, axis=1).max() < 0.04 < np.linalg.norm(miss, axis=1).max(), "a second camera does not settle the distance"
 
+#     The odds that the ball broke the goal line by some moment: even when its front is measured right on the line, near certain a
+#     moment later, and nil for a ball that crosses outside the pylon.
+t, tilt = np.arange(0, 6, body.STEP), np.array([0.5, -0.3])
+front = outline.reach(outline.axis(tilt)[None], [1, 0, 0])[0]
+flight = dict(t=t, ball=np.stack([0.3 * (3 - t) + front, 0 * t + 1, 0 * t + 0.6], 1), tilt=np.repeat(tilt[None], len(t), 0), spread=np.repeat(np.diag([0.01, 1e-6, 1e-6, 1e-6, 1e-6])[None], len(t), 0))
+early, even, late = outline.crossed(flight, (2, 3, 4.5))
+assert early < 0.01 and abs(even - 0.5) < 0.02 and late > 0.99, (early, even, late)
+assert outline.crossed(dict(flight, ball=flight["ball"] * [1, -1, 1]), (4.5,), 0.09)[0] < 0.01, "a ball that crosses outside the pylon counts"
+
 #     The shoe that decides a catch is measured at its outer edge, and only while it is planted.
 feet = np.zeros((12, 26, 3))
 feet[..., 1], feet[6:, :, 1] = 0.30, -1

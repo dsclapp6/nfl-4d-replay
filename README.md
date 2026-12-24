@@ -1,12 +1,12 @@
 # Football 4D Replay
 
-Rebuilds a dive for the pylon in 3D from the film of it, and shows where the ball was over the grass and how sure that is.
+Rebuilds a dive for the pylon in 3D from the film of it, and works out whether it was a touchdown.
 
 <a href="https://nfl4d.darioushclapp.com"><img src="docs/wipe.webp" width="100%" alt="The film of a dive for the pylon. A line wipes across it and turns it into the 3D replay, seen from the same camera."></a>
 
-**[Open the demo](https://nfl4d.darioushclapp.com).** Slide between the real clip and the 3D replay. Then drag the replay to leave the filming camera and look at the play from any side. The ball's outline is sent straight down onto the grass, with its distance to the goal line and the sideline.
+**[Open the demo](https://nfl4d.darioushclapp.com).** Make the call yourself, then watch the real clip turn into the 3D replay and see the ball from the goal line, from above or from any side you drag to. The ball's outline is sent straight down onto the grass, with its distance to the goal line and the sideline.
 
-This clip can't settle whether the ball crossed the line in time, and the page says so. When the runner's arm hits the pylon, the front of the ball is anywhere from 11 cm short to 21 cm past the goal line.
+The answer depends on the rules. In the NFL, touching the pylon doesn't put a runner out, so he has until his hand comes down: the ball was over the line by then in 96 of 100 rebuilds, a touchdown. In college he is out as soon as he touches the pylon. The ball was over in 43 of 100 rebuilds one picture before that and in 69 in the next, which is too close to call.
 
 ## How it works
 
@@ -72,7 +72,7 @@ The page in `web/` is plain files with no build step. It works in Chrome, Firefo
 
 | Command | What it does |
 |---|---|
-| `python tools/check_page.py` | Opens the page in three browsers and five sizes, plays both shots to the end, and checks the wipe, the camera, the keyboard and a missing file |
+| `python tools/check_page.py` | Opens the page in three browsers and five sizes, makes the call, plays both shots to the end, and checks the answer, the wipe, the camera, the keyboard and a missing file |
 | `python tools/lineup.py footage/my-play/play.json` | Films the real clip beside the replay from the same camera, to check by eye that they line up |
 | `python tools/pictures.py footage/my-play/play.json` | Makes the pictures on the page and above |
 | `python tools/stage.py` | Films three computer-drawn plays, solves them from the clips, and writes the results with the truth beside them to `data/` |
@@ -90,7 +90,11 @@ The page in `web/` is plain files with no build step. It works in Chrome, Firefo
 | Runner's joints drawn back onto the close shot | 2.6 cm off, typically |
 | Ball marks hidden from the program, then predicted | Half within 0.5 cm, 9 in 10 within 3.8 cm |
 | Front of the ball when the arm hits the pylon | 11 cm short to 21 cm past the goal line, 9 times out of 10 by the program's own estimate |
+| Ball over the goal line, inside or over the pylon, before his hand came down (NFL) | 96 of 100 rebuilds |
+| The same before his arm touched the pylon (college) | 43 to 69 of 100 rebuilds |
 | How much the pylon matters | Solved without that contact, the ball moves about 30 cm |
+
+The rebuilds vary the ball's place by the error the program states for itself. The moments when his arm hit and his hand came down were read off the film by eye. The rules are Rule 3 and Rule 11 of the 2026 NFL rulebook, and Rule 4-2-1 of the NCAA's.
 
 Both shots were taken from the same press box. Seen from the pylon they are about 1 degree apart, so the second adds almost nothing. A camera along the goal line would shrink the range the most.
 
@@ -124,7 +128,7 @@ Still open:
 - The call does not judge whether the ball was held firmly, or any foul.
 - Agreement between cameras is not proof. A mistake shared by all of them would not show up.
 - While the ball is under the runner, its place is worked out from before and after.
-- Fingers, faces and the pylon's fall are drawn, not measured.
+- Fingers and faces are made up. The way the pylon falls was read off the film by eye.
 - Only plays at a goal-line corner have been tried, plus one catch at a sideline. Marking the field and the ball is still done by hand.
 
 [More results](docs/results.md): simulated passes, and why some dives stayed undetermined.

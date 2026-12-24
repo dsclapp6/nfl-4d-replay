@@ -21,7 +21,7 @@ export function makePlayer({ video, controls, fps = 25, draw }) {
     if (!video.requestVideoFrameCallback) { shown = video.currentTime; wall = performance.now(); }
     if (video.readyState > 1) {
       const t = now();
-      if (document.activeElement !== bar || !video.paused) bar.value = t;
+      if (!bar.matches(":active")) bar.value = t;
       time.textContent = `${clock(t)} / ${clock(video.duration)}`;
       draw(t);
     }

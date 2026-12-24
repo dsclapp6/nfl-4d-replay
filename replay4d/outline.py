@@ -88,6 +88,25 @@ def ranges(o, at, draws=400):
     return np.array(goal), np.array(side)
 
 
+def crossed(o, by, pylon=0.0, draws=40000):
+    """The share of rebuilds in which the ball broke the goal line, over or inside the pylon, no later than each live moment
+    in `by`. pylon: how far it stands outside the sideline, in m. A rebuild keeps one error all the way through."""
+    rng = np.random.default_rng(0)
+    z, off, at = rng.normal(size=(draws, 5)), rng.normal(0, LINE_OFF, (2, draws)), np.arange(o["t"][0], max(by) + 0.01, STEP / 4)
+    past, inside = [], []
+    for x in at:
+        k = np.clip((x - o["t"][0]) / STEP, 0, len(o["t"]) - 1.001)
+        i, q = int(k), k % 1
+        mean, V = ((1 - q) * v[i] + q * v[i + 1] for v in (np.c_[o["ball"], o["tilt"]], o["spread"]))
+        v = mean + z @ np.linalg.cholesky(V + 1e-12 * np.eye(5)).T
+        a = axis(v[:, 3:])
+        past.append(v[:, 0] - reach(a, [1, 0, 0]) + off[0] < 0)
+        inside.append(v[:, 1] + reach(a, [0, 1, 0]) + off[1] > -pylon)
+    first = np.argmax(past, 0)
+    good = np.array(inside)[first, np.arange(draws)]
+    return [float((np.array(past)[at <= x + 1e-6].any(0) & good).mean()) for x in by]
+
+
 # ---- which pixels are leather -------------------------------------------------------------------
 
 def feature(img):

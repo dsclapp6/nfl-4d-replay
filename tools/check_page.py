@@ -72,15 +72,41 @@ def check(kind, open_page):
 
     page = open_page(viewport=dict(width=1280, height=800))
     wait(page, READY)
-    low, high = 100, 0
     wait(page, "video.paused && !video.seeking")
+    expect("the opening stops at the marked moment and asks", not page.evaluate("ask.hidden") and page.evaluate("answer.hidden && read.hidden"))
     held = page.evaluate("video.currentTime")
-    while (at := page.evaluate(WIPE)) != 50 or low > 2 or high < 98:
-        low, high = min(low, at), max(high, at) if low < 3 else 0
-        assert page.evaluate("performance.now()") < 60000, f"the opening wipe is stuck at {at}"
-        time.sleep(.03)
-    time.sleep(.5)
-    expect("the opening stops at the marked moment, wipes all the way across, back, and to the middle", page.evaluate(WIPE) == 50 and page.evaluate("video.currentTime") == held)
+    page.click("[data-said=touchdown]")
+    crossed = [wait(page, "handle.getAttribute('aria-valuenow') < 40 && video.currentTime")]
+    wait(page, "!answer.hidden && !video.seeking")
+    said = page.evaluate("verdict.textContent")
+    expect(f"the call is answered after the wipe: {said}", said == "Touchdown" and crossed == [held] and page.evaluate("yours.textContent") == "You said touchdown.")
+    page.click("[data-rule=college]")
+    wait(page, "!video.seeking && video.paused && goal.textContent.includes('short to')")
+    expect("college rules give the other answer", page.evaluate("verdict.textContent") == "Too close to call" and page.evaluate("video.currentTime") == held)
+    ends = [page.evaluate(f"(() => {{ slip.value = {v}; slip.dispatchEvent(new Event('input')); return spot.textContent; }})()") for v in (-1, 1)]
+    expect(f"the ball can be moved from {ends[0][:-15]} to {ends[1]}", "short" in ends[0] and "past" in ends[1])
+    page.click("#moment")
+    page.evaluate("document.activeElement.blur()")
+    page.keyboard.press("ArrowRight")
+    wait(page, "!video.seeking && slip.value === '0'")
+    looks = []
+    for view in ("goal", "above", "pylon"):
+        page.click(f"[data-view={view}]")
+        time.sleep(1.5)
+        looks.append(page.screenshot(animations="allow", caret="initial"))
+    expect("another moment puts it back, and the three views differ", len(set(looks)) == 3)
+    page.click("#look")
+    wait(page, f"!{LOOSE} && Math.abs(parseFloat(handle.style.left) - {WIPE}) < 1")
+    page.context.close()
+
+    page = open_page(viewport=dict(width=1280, height=800))
+    wait(page, READY)
+    page.click("[data-said='no touchdown']")
+    wait(page, "handle.getAttribute('aria-valuenow') < 90")
+    page.mouse.click(1100, 600)
+    expect("cutting the wipe short still gives the answer", wait(page, "!answer.hidden", 3))
+    page.click("#look")
+    wait(page, f"!{LOOSE} && Math.abs(parseFloat(handle.style.left) - {WIPE}) < 1")
     for camera in (0, 1):
         page.click(f"[data-camera='{camera}']")
         wait(page, f"document.querySelector('[data-camera=\"{camera}\"]').ariaPressed === 'true' && document.getElementById('wait').hidden")
@@ -147,7 +173,7 @@ def check(kind, open_page):
     expect("space plays", not page.evaluate("video.paused"))
     page.evaluate("[0, 1, 0, 1, 0].forEach((i) => document.querySelector(`[data-camera='${i}']`).click())")
     time.sleep(3)
-    expect("picking shots in a hurry ends on the last one", page.evaluate("document.querySelector('[data-camera=\"0\"]').ariaPressed === 'true' && document.getElementById('wait').hidden && view.classList.contains('wide')"))
+    expect("picking shots in a hurry ends on the last one", page.evaluate("document.querySelector('[data-camera=\"0\"]').ariaPressed === 'true' && document.getElementById('wait').hidden"))
     if kind == "chromium":
         for what in ("lined up", "with a loose camera"):
             page.evaluate("if (video.paused) video.play()")

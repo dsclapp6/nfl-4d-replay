@@ -20,7 +20,7 @@
   <div class="band">
   <div class="wrap intro">
     <h1>Football 4D Replay</h1>
-    <p>Rebuilds a dive for the pylon in 3D from the film of it, and shows where the ball was over the grass and how sure that is.</p>
+    <p>A real dive at the pylon, rebuilt in 3D from the game film. Make the call, then see it from the goal line.</p>
   </div>
   <section id="demo" class="wrap" aria-label="Demo">
     <div class="view" id="view">
@@ -31,8 +31,18 @@
       <div id="handle" role="slider" tabindex="0" aria-label="Wipe between the real clip and the 3D replay" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><span>Real clip</span><i></i><span>3D replay</span></div>
       <p class="wait" id="wait" role="status">Loading</p>
       <div class="top"><span class="tabs" id="cameras" role="group" aria-label="Which shot"></span><button class="btn main" type="button" id="look">Move the camera</button></div>
+      <span class="tabs" id="views" role="group" aria-label="Fly the camera to"><button type="button" data-view="goal">Goal line</button><button type="button" data-view="above">Above</button><button type="button" data-view="pylon">Pylon</button></span>
     </div>
-    <dl class="read" id="read">
+    </div>
+    <div class="side">
+      <div class="ask" id="ask" hidden><p>Did he score?</p><button class="btn main" type="button" data-said="touchdown">Touchdown</button><button class="btn main" type="button" data-said="no touchdown">No touchdown</button></div>
+    <div class="answer" id="answer" hidden aria-live="polite">
+      <div><span class="tabs" id="rules" role="group" aria-label="Whose rules"><button type="button" data-rule="nfl">NFL rules</button><button type="button" data-rule="college">College rules</button></span>
+        <p id="yours"></p><p class="verdict" id="verdict"></p><p id="why"></p></div>
+      <div><label for="slip">Where else the ball could have been</label><input id="slip" type="range" min="-1" max="1" step="0.02" value="0">
+        <p class="spot"><b id="spot"></b> <span id="same">From the press box, all of these look alike.</span></p></div>
+    </div>
+    <dl class="read" id="read" hidden>
       <div><dt>Ball to goal line</dt><dd id="goal"></dd><dd class="gauge" aria-hidden="true"><i id="goal-band"></i></dd></div>
       <div><dt>Ball to sideline</dt><dd id="side"></dd><dd class="gauge" aria-hidden="true"><i id="side-band"></i></dd></div>
       <div id="unseen" hidden><dd>The ball is under the runner here, so this is worked out from before and after.</dd></div>
@@ -42,8 +52,7 @@
     <span id="track"><span class="marks"><i id="gap" title="Ball hidden"></i><button type="button" id="moment" hidden></button></span></span>
     <label id="clear">See through <input id="solid" type="range" min="0" max="0.9" step="0.05" value="0"></label>
     <div class="about">
-      <p class="verdict" id="verdict"></p>
-      <p>The yellow shape on the grass is the ball's outline, sent straight down. The paler shape around it is where the outline could be, 9 times out of 10. Gray body parts were out of the camera's sight. Once you move the camera, a yellow line shows the ball's path. Everything was worked out before you opened this page.</p>
+      <p>The yellow outline on the grass is the ball, sent straight down. The paler ring is where it could be, 9 times out of 10. Gray body parts were hidden from the camera.</p>
       <label><input type="checkbox" id="lines" checked> Draw what the program found on the real clip</label>
     </div>
   </section>
@@ -74,12 +83,15 @@
       <tr><td>Runner's joints drawn back onto the close shot</td><td>2.6 cm off, typically</td></tr>
       <tr><td>Ball marks hidden from the program, then predicted</td><td>Half within 0.5 cm, 9 in 10 within 3.8 cm</td></tr>
       <tr><td>Front of the ball when the arm hits the pylon</td><td>11 cm short to 21 cm past the goal line</td></tr>
+      <tr><td>Ball over the goal line before his hand came down, which decides it in the NFL</td><td>96 of 100 rebuilds</td></tr>
+      <tr><td>Ball over the goal line before his arm touched the pylon, which decides it in college</td><td>43 to 69 of 100 rebuilds</td></tr>
     </table></div>
     <ul class="plain">
       <li>The first three checks are about the picture. They say nothing about distance from the camera, which is where the doubt is.</li>
       <li>Both shots were taken from the same press box. Seen from the pylon they are about 1 degree apart, so the second one adds almost nothing. A camera along the goal line would shrink the range the most.</li>
       <li>Nobody measured the real play, so its true answer is not known. On three computer-drawn plays with three cameras each, where it is known, all three calls were right and the ball was typically 2 cm off.</li>
-      <li>Only the runner, the nearest defender and the closest official are rebuilt. Their faces, fingers and the pylon's fall are drawn, not measured.</li>
+      <li>Only the runner, the nearest defender and the closest official are rebuilt. Their faces and fingers are made up.</li>
+      <li>The rebuilds vary the marks and the distance by as much as the program thinks it could be wrong. When his arm hit and his hand came down was read off the film by eye.</li>
     </ul>
   </section>
 </main>

@@ -1,7 +1,7 @@
 :root { --accent: #7a5c00; --bright: #ffd23e; --wide: 78%; }
 
 /* the clip and the replay on top of each other. Tall enough to fill the first screen under the bar, controls included */
-.stage { height: max(min(56.25vw, 42.2rem, 100svh - 9.25rem), min(50vw, 18rem)); user-select: none; -webkit-user-select: none; }
+.stage { height: max(24rem, calc(100svh - 17.5rem)); aspect-ratio: auto; user-select: none; -webkit-user-select: none; }
 .stage video { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .stage .over { width: 100%; cursor: ew-resize; }
 #real { touch-action: pan-y; }
@@ -25,8 +25,7 @@
 
 /* the two distances: a band for the range, on a scale of a meter either side of the line */
 .view { position: relative; }
-.read { position: absolute; right: .75rem; bottom: .75rem; width: 24rem; margin: 0; padding: .75rem .9rem .9rem; display: grid; gap: .7rem; background: rgb(13 15 16 / .82); pointer-events: none; }
-.wide .read { right: auto; left: .75rem; } /* in the wide shot the runner is on the right */
+.read { margin: 0; display: grid; gap: .7rem; }
 .read > div { display: grid; }
 .read dt { color: var(--soft); font-size: 1rem; }
 .read dd { margin: 0; font-size: 1.625rem; font-weight: 700; line-height: 1.3; }
@@ -50,10 +49,37 @@
 .steps img { aspect-ratio: 16 / 10; }
 
 @media (max-width: 48rem) {
-  .stage { height: auto; aspect-ratio: 1; }
-  .read { position: static; width: auto; grid-template-columns: 1fr 1fr; gap: .5rem 1.25rem; padding: .75rem 0 0; background: none; }
+  .read { grid-template-columns: 1fr 1fr; gap: .5rem 1.25rem; }
   .read dd { font-size: 1.25rem; }
   #unseen { grid-column: 1 / -1; }
   #track { flex-basis: 100%; order: -1; }
   .top .btn, .top .tabs button { padding: 0 .7rem; font-size: .875rem; }
+}
+
+/* the picture with a panel beside it: the visitor's call, the answer, and the ball moved by hand */
+#demo { grid-template-columns: minmax(0, 1fr) 22rem; gap: 0 1.5rem; }
+.controls { grid-column: 1; }
+.side { grid-column: 2; grid-row: 1 / 3; display: grid; gap: 1.5rem; align-content: start; }
+.about { grid-column: 1 / -1; }
+.side [hidden] { display: none; }
+#views { position: absolute; z-index: 1; left: .75rem; bottom: .75rem; }
+.stage:not(.loose) #views { display: none; }
+#yours { color: var(--soft); margin-bottom: -.4rem; }
+.ask { display: flex; flex-wrap: wrap; gap: .75rem; }
+.ask p { width: 100%; font-size: 2.25rem; font-weight: 780; line-height: 1.1; }
+.answer { display: grid; gap: 1.25rem; }
+.answer > div { display: grid; gap: .5rem; }
+.answer .tabs { justify-self: start; }
+.answer input { width: 100%; }
+.answer .verdict { font-size: 2.25rem; line-height: 1.1; font-weight: 780; }
+.spot b { font-size: 1.3125rem; color: var(--ink); }
+.spot, #why { color: var(--soft); line-height: 1.45; }
+@media (max-width: 64rem) {
+  #demo { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .side, .controls, .about { grid-column: 1; grid-row: auto; }
+  .stage { height: min(56svh, 40rem); }
+}
+@media (max-width: 48rem) {
+  .view { position: sticky; top: 4.75rem; z-index: 5; }
+  .stage { height: 42svh; }
 }

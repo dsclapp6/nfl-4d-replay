@@ -146,6 +146,9 @@ def outlined(r, folder, play, o):
                pylonDown=play.get("pylon_down"), deciding=None, sure=play.get("sure", 2), **{k: play[k] for k in ("pylon", "field", "colors") if k in play})
     if "moment" in play:
         out.update(zero=play["moment"]["t"], events=[play["moment"]])
+    if "lands" in play:                                                         # touching the pylon puts a college runner out, but not an NFL one: he may still land first
+        low, hit, down = outline.crossed(o, (play["untouched"], out["zero"], play["lands"]), sum(play["pylon"][1::2]))
+        out["rules"] = dict(college=dict(t=out["zero"], odds=round(hit, 3), low=round(low, 3)), nfl=dict(t=play["lands"], odds=round(down, 3)))
     seen = np.unique(np.concatenate([r["timing"][s.name].live(o["frame"][o["shot"] == i]) for i, s in enumerate(r["shots"])]))
     out["ballHidden"] = [[round(float(a), 2), round(float(b), 2)] for a, b in zip(seen, seen[1:]) if b - a > HIDDEN]
     for p in out["people"]:

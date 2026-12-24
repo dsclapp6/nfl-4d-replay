@@ -7,10 +7,11 @@ const $ = (id) => document.getElementById(id), clamp = (v, a, b) => Math.min(b, 
 const stage = $('stage'), video = $('video'), real = $('real'), g = real.getContext('2d'), canvas = $('replay'), handle = $('handle');
 const NAME = new URLSearchParams(location.search).get('play')?.replace(/[^a-z0-9-]/g, '') || 'pylon-dive';
 const WIDEST = 11;                                               // m: a shot that shows more than this is enlarged around the runner
-const CROSS = [[0, 1], [0.8, 1], [4.8, 0], [5.6, 0], [9.6, 1], [10, 1], [11.6, 0.5]];
+const CROSS = [[0, 1], [0.3, 1], [2.3, 0], [2.7, 0]];
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let play, replay, clip, camera = 0, wipe = still ? 0.5 : 1;
-let tour = still ? null : 'film';                                // the opening: the film runs to the marked moment, then the handle crosses that still picture and comes back
+let tour = still ? null : 'film';                                // the opening: the film runs to the marked moment, and waits for the visitor's call. The handle then crosses that still picture
+let said = null;                                                 // the visitor's own call
 let frame = 0, since = 0, drawn = '', views = [];
 
 const cm = (m) => Math.round(Math.abs(m) * 100);
@@ -41,11 +42,11 @@ function piece() {
 function draw() {
   if (!replay || !clip) return;
   const at = sampleAt(live()), [x, y, w, h] = piece();
-  if (tour === 'film' && clip.live[frame] >= play.zero) cross();
+  if (tour === 'film' && clip.live[frame] >= play.zero) stop();
   if (tour > 0) {                                                // a start time: seconds and where the handle is then, eased in between
     const s = (performance.now() - tour) / 1000, i = CROSS.findLastIndex(([t]) => t <= s), [[t0, a], [t1, b]] = [CROSS[i], CROSS[i + 1] ?? CROSS[i]], u = t1 > t0 ? (s - t0) / (t1 - t0) : 1;
     wipe = a + (b - a) * u * u * (3 - 2 * u);
-    if (i === CROSS.length - 1) tour = null;
+    if (i === CROSS.length - 1) judge('nfl');
   } else if (tour === 'settle') { wipe += (0.5 - wipe) * 0.08; if (Math.abs(wipe - 0.5) < 0.004) { wipe = 0.5; tour = null; } }
   const key = `${at.toFixed(3)}|${frame}|${camera}|${stage.clientWidth}x${stage.clientHeight}`;
   if (key !== drawn) {
@@ -67,6 +68,7 @@ function draw() {
 function read(k) {
   if (k === read.last) return;
   read.last = k;
+  if (k !== slid) moved(0);
   const away = play.ballAway?.[k], t = play.t[0] + k * (play.t[1] - play.t[0]);
   $('read').classList.toggle('none', !away);
   const show = (name, range, before, after) => {
@@ -80,9 +82,36 @@ function read(k) {
 }
 
 // ---- wiping, and letting go of the camera
-/** Stands still on the marked moment and wipes across it, there and back. */
-function cross() { video.pause(); seek(play.zero); if (!still) tour = performance.now(); }
-const settle = () => { if (tour) tour = 'settle'; };             // whoever takes over ends the opening
+/** Stands still on the marked moment. */
+function stop() { video.pause(); tour = null; seek(play.zero); }
+/** Wipes the still picture over to the 3D replay, then the answer comes. */
+function reveal(call) {
+  said = call; $('ask').hidden = true; video.pause(); seek(play.zero);
+  if (still) judge('nfl'); else { replay.back(); tour = performance.now(); }
+}
+const SAYS = {
+  nfl: (n) => [n > 0.9 ? 'Touchdown' : 'Too close to call', `Hitting the pylon doesn't put an NFL runner out. He was still in the air, and the ball broke the goal line before his hand came down in ${Math.round(100 * n)} of 100 rebuilds.`],
+  college: (n, low) => [low > 0.9 ? 'Touchdown' : 'Too close to call', `A college runner is out as soon as he touches the pylon. His arm got there between two pictures: the ball had broken the goal line in ${Math.round(100 * low)} of 100 rebuilds in the first one, and ${Math.round(100 * n)} in the next.`],
+};
+/** Shows the moment that decides under these rules, along the goal line. */
+function judge(which) {
+  tour = null; wipe = 0.5;
+  const { t, odds, low } = play.rules[which], [call, why] = SAYS[which](odds, low);
+  video.pause(); seek(t); replay.view('goal');
+  $('verdict').textContent = call; $('why').textContent = why;
+  $('yours').textContent = `You said ${said}.`;
+  $('ask').hidden = true;
+  document.querySelectorAll('[data-rule]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.rule === which));
+  $('answer').hidden = $('read').hidden = false; moved(0);
+}
+let slid = -1;                                                   // the moment the ball was moved at; any other moment puts it back
+function moved(v) {
+  if (!replay) return;
+  slid = Math.round(sampleAt(live())); $('slip').value = v; replay.slip = Number(v); drawn = '';
+  const far = replay.edge();
+  $('spot').textContent = `${cm(far)} cm ${far < 0 ? 'past' : 'short of'} the goal line.`;
+}
+const settle = () => { if (tour > 0) judge('nfl'); else if (tour) tour = 'settle'; };      // whoever takes over ends the opening, and still gets the answer
 $('demo').addEventListener('pointerdown', settle, true);
 addEventListener('keydown', settle, true);
 const dragTo = (e) => { const r = stage.getBoundingClientRect(); tour = null; wipe = clamp((e.clientX - r.left) / r.width, 0, 1); };
@@ -101,6 +130,11 @@ canvas.addEventListener('keydown', (e) => {
   const turn = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, 6], ArrowDown: [0, -6], '+': [0, 0, 1.15], '=': [0, 0, 1.15], '-': [0, 0, 1 / 1.15] }[e.key];
   if (turn && replay && !e.metaKey && !e.ctrlKey) { e.preventDefault(); e.stopPropagation(); replay.turn(...turn); }
 });
+$('slip').oninput = (e) => { video.pause(); moved(e.target.value); };
+$('slip').addEventListener('keydown', (e) => { if (e.key.startsWith('Arrow')) e.stopPropagation(); });
+document.querySelectorAll('[data-said]').forEach((b) => { b.onclick = () => reveal(b.dataset.said); });
+document.querySelectorAll('[data-rule]').forEach((b) => { b.onclick = () => judge(b.dataset.rule); });
+document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => replay?.view(b.dataset.view); });
 $('look').onclick = () => { if (replay) replay.wantsLoose ? replay.back() : replay.leave(); };
 $('solid').oninput = (e) => { replay.solid = 1 - e.target.value; };
 $('solid').addEventListener('keydown', (e) => { if (e.key.startsWith('Arrow')) e.stopPropagation(); });      // the player's arrow keys step the film
@@ -134,9 +168,8 @@ async function open(which, from = null) {
   if (play.events.length) place($('moment'), play.zero);
   if (play.ballHidden?.length) place($('gap'), ...play.ballHidden[0]);
   if (from !== null) seek(from);
-  $('view').classList.toggle('wide', play.clips.length === 2 && which === 0);
   drawn = ''; said.hidden = true;
-  if (run && !still) video.play().catch(() => { if (tour === 'film') cross(); });
+  if (run && !still) video.play().catch(() => { if (tour === 'film') stop(); });
 }
 /** Goes to the picture nearest a live moment. */
 function seek(t) { const i = clip.live.reduce((best, v, k) => Math.abs(v - t) < Math.abs(clip.live[best] - t) ? k : best, 0); player.seek((i + 0.5) / clip.fps); }
@@ -160,14 +193,12 @@ async function start() {
     b.dataset.camera = i; b.onclick = () => open(i, clip ? live() : null);
     $('cameras').append(b);
   });
-  if (play.events.length) { $('moment').hidden = false; $('moment').textContent = play.events[0].label; $('moment').onclick = cross; }
-  const then = play.ballAway?.[Math.round(sampleAt(play.zero))];
-  if (then) $('verdict').textContent = then[0] < 0 && then[1] > 0
-    ? `This clip can't settle the call. When the runner's arm hits the pylon, the front of the ball is anywhere from ${cm(then[1])} cm short of the goal line to ${cm(then[0])} cm past it.`
-    : `When the runner's arm hits the pylon, the front of the ball is ${words(then, 'short of the goal line', 'past the goal line')}.`;
+  if (play.events.length) { $('moment').hidden = false; $('moment').textContent = play.events[0].label; $('moment').onclick = stop; }
   if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(film);
   player.speed?.(0.5);
   await open(play.clips.length - 1);
+  if (still) stop();
+  $('ask').hidden = false;
 }
 bar.before($('track')); $('track').prepend(bar);                 // the marks lie along the player's own bar
 $('controls').append($('clear'));

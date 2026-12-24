@@ -257,6 +257,20 @@ The wipe also crossed while the film ran, so the diver was cut in half just when
 
 In one close-up the drawn legs looked wrong at full stretch. The hips really do cross there, and the line that seemed to be a lower leg was the forearm behind it, drawn through an elbow nobody could see. The joints had been solved from the other cameras and drawn on every picture. Now a line is only drawn when that camera saw both of its ends.
 
+### The rulebook settled what the camera couldn't
+
+The page used to end on "this clip can't settle the call". That was true at the moment the runner's arm hits the pylon, but I had never checked that this was the moment that counts.
+
+It isn't, in the NFL. Rule 3 says a runner is out when he touches anything on the boundary line except a player, an official or a pylon. So he had until his hand came down, about four pictures later, and the ball kept moving forward the whole time. I count only the first three, to be safe. By then it had broken the goal line in 96 of 100 rebuilds. College rules do put him out at the pylon, and there it was only 69 of 100.
+
+Then someone looking at the page with fresh eyes noticed that the pylon is already bent in the picture I had marked as the hit. The hit falls between that picture and the one before, where the count is 43. So the college answer is "too close to call", with both numbers shown.
+
+My first count jumped from 69 to 100 between two pictures. Each rebuild is meant to carry one error through the whole play, but the way I drew those errors could flip their sign from one moment to the next, so a rebuild that was short became one that was past. Drawing them another way fixed it, and the self-check now covers it.
+
+The same reviewer found that the 3D pylon fell toward the field while the real one falls away from it. I had only ever drawn that fall. It now goes the way it does in the film.
+
+The page now asks for your call first. After the wipe it goes to the goal line, where no camera stood, and a slider moves the ball through the other places it could have been.
+
 ### Was it a touchdown? (still open)
 
 Half of the question has an answer. The ball reached the pylon before anything touched down out of bounds in every rebuild, by about a tenth of a second. The free hand was still in the air.
