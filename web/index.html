@@ -30,7 +30,7 @@
       <canvas class="over" id="replay" tabindex="0" role="img" aria-label="The same moment rebuilt in 3D. Drag, or use the arrow keys, to move the camera, and plus and minus to zoom."></canvas>
       <div id="handle" role="slider" tabindex="0" aria-label="Wipe between the real clip and the 3D replay" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><span>Real clip</span><i></i><span>3D replay</span></div>
       <p class="wait" id="wait" role="status">Loading</p>
-      <div class="top"><span class="tabs" id="cameras" role="group" aria-label="Which shot"></span><button class="btn main" type="button" id="look">Move the camera</button></div>
+      <div class="top"><span class="tabs" id="cameras" role="group" aria-label="Which shot"></span><button class="btn" type="button" id="look">Move the camera</button></div>
       <span class="tabs" id="views" role="group" aria-label="Fly the camera to"><button type="button" data-view="goal">Goal line</button><button type="button" data-view="above">Above</button><button type="button" data-view="pylon">Pylon</button></span>
     </div>
     </div>
@@ -38,15 +38,12 @@
       <div class="ask" id="ask" hidden><p>Did he score?</p><button class="btn main" type="button" data-said="touchdown">Touchdown</button><button class="btn main" type="button" data-said="no touchdown">No touchdown</button></div>
     <div class="answer" id="answer" hidden aria-live="polite">
       <div><span class="tabs" id="rules" role="group" aria-label="Whose rules"><button type="button" data-rule="nfl">NFL rules</button><button type="button" data-rule="college">College rules</button></span>
-        <p id="yours"></p><p class="verdict" id="verdict"></p><p id="why"></p></div>
-      <div><label for="slip">Where else the ball could have been</label><input id="slip" type="range" min="-1" max="1" step="0.02" value="0">
-        <p class="spot"><b id="spot"></b> <span id="same">From the press box, all of these look alike.</span></p></div>
+        <p id="yours"></p><p class="verdict" id="verdict" tabindex="-1"></p><p id="why"></p></div>
+      <div id="read"><label for="slip">Front of the ball</label><p id="goal"></p>
+        <input id="slip" type="range" min="-1" max="1" step="0.02" value="0">
+        <p>Drag to see where else it could have been. From the press box, all of these look alike.</p>
+        <p id="unseen" hidden>The ball is under the runner here, so this is worked out from before and after.</p></div>
     </div>
-    <dl class="read" id="read" hidden>
-      <div><dt>Ball to goal line</dt><dd id="goal"></dd><dd class="gauge" aria-hidden="true"><i id="goal-band"></i></dd></div>
-      <div><dt>Ball to sideline</dt><dd id="side"></dd><dd class="gauge" aria-hidden="true"><i id="side-band"></i></dd></div>
-      <div id="unseen" hidden><dd>The ball is under the runner here, so this is worked out from before and after.</dd></div>
-    </dl>
     </div>
     <div class="controls" id="controls"></div>
     <span id="track"><span class="marks"><i id="gap" title="Ball hidden"></i><button type="button" id="moment" hidden></button></span></span>

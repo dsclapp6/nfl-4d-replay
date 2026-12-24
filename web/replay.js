@@ -18,7 +18,7 @@ const clamp = THREE.MathUtils.clamp, smooth = (u) => u * u * (3 - 2 * u);
 const LENS = 32, NEAR = 0.2, FAR = 1200;                        // degrees and m: the loose camera
 // Where the loose camera can jump to, in m from the corner of the goal line: what it looks at and where it stands,
 // each as [downfield, up, toward the outside].
-const VIEWS = { goal: [[0, 0.35, 0], [0.02, 0.6, 3.3]], above: [[0, 0, 0], [0.01, 3.4, 0.02]], pylon: [[0.5, 0.4, -0.1], [-3.4, 0.7, 0.9]] };
+const VIEWS = { goal: [[0, 0.38, -0.1], [0.02, 0.5, -2.7]], above: [[0, 0, 0], [0.01, 3.4, 0.02]], pylon: [[0.1, 0.35, 0], [-2.4, 0.75, -1.4]] };
 const LEAVE = 1.1;                                              // s to glide between the two
 
 export async function makeReplay(canvas, { small = false } = {}) {
@@ -148,13 +148,11 @@ export async function makeReplay(canvas, { small = false } = {}) {
     const from = free.position.clone().sub(controls.target), to = stand.sub(look), wide = Math.max(1, 1.25 / free.aspect);
     flight = { look0: controls.target.clone(), look, a: new THREE.Spherical().setFromVector3(from), b: new THREE.Spherical().setFromVector3(to.multiplyScalar(wide)), u: 0 };
     pin = look;
-    ghost = name === 'above' ? 0.35 : 1; seethrough(true); show(at);               // from above he covers the ball
+    ghost = name === 'above' ? 0.35 : 1; show(at);               // from above he covers the ball
     if (goal && !matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     flight.u = 1; fly(0);
     if (!goal) leave();
   }
-  /** The pylon stands between these views and the ball. */
-  function seethrough(on) { const m = pylon.children[0].material; m.transparent = on; m.opacity = on ? 0.4 : 1; m.depthWrite = !on; m.needsUpdate = true; }
   function fly(dt) {
     if (!flight) return;
     flight.u = Math.min(1, flight.u + dt / LEAVE);
@@ -196,7 +194,7 @@ export async function makeReplay(canvas, { small = false } = {}) {
     controls.update();
   }
   function leave() { goal = 1; controls.enableZoom = true; canvas.style.touchAction = 'none'; dirty = true; api.onmove?.(true); }
-  function back() { goal = 0; pin = flight = null; ghost = 1; seethrough(false); show(at); controls.enableZoom = false; canvas.style.touchAction = 'pan-y'; dirty = true; api.onmove?.(false); }
+  function back() { goal = 0; pin = flight = null; ghost = 1; show(at); controls.enableZoom = false; canvas.style.touchAction = 'pan-y'; dirty = true; api.onmove?.(false); }
   canvas.style.touchAction = 'pan-y';                           // locked to the clip, an upward swipe still scrolls the page
 
   /** Puts the camera between the filming one and the loose one. The players keep their size while the lens changes. */

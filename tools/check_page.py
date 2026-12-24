@@ -73,7 +73,7 @@ def check(kind, open_page):
     page = open_page(viewport=dict(width=1280, height=800))
     wait(page, READY)
     wait(page, "video.paused && !video.seeking")
-    expect("the opening stops at the marked moment and asks", not page.evaluate("ask.hidden") and page.evaluate("answer.hidden && read.hidden"))
+    expect("the opening stops at the marked moment and asks", not page.evaluate("ask.hidden") and page.evaluate("answer.hidden"))
     held = page.evaluate("video.currentTime")
     page.click("[data-said=touchdown]")
     crossed = [wait(page, "handle.getAttribute('aria-valuenow') < 40 && video.currentTime")]
@@ -81,14 +81,14 @@ def check(kind, open_page):
     said = page.evaluate("verdict.textContent")
     expect(f"the call is answered after the wipe: {said}", said == "Touchdown" and crossed == [held] and page.evaluate("yours.textContent") == "You said touchdown.")
     page.click("[data-rule=college]")
-    wait(page, "!video.seeking && video.paused && goal.textContent.includes('short to')")
-    expect("college rules give the other answer", page.evaluate("verdict.textContent") == "Too close to call" and page.evaluate("video.currentTime") == held)
-    ends = [page.evaluate(f"(() => {{ slip.value = {v}; slip.dispatchEvent(new Event('input')); return spot.textContent; }})()") for v in (-1, 1)]
-    expect(f"the ball can be moved from {ends[0][:-15]} to {ends[1]}", "short" in ends[0] and "past" in ends[1])
+    wait(page, f"!video.seeking && Math.abs(video.currentTime - {held}) < .001 && goal.textContent.startsWith('11 cm short to 21')", 5)
+    expect("college rules give the other answer", page.evaluate("verdict.textContent") == "Too close to call")
+    ends = [page.evaluate(f"(() => {{ slip.value = {v}; slip.dispatchEvent(new Event('input')); return goal.textContent; }})()") for v in (-1, 1)]
+    expect(f"the ball can be moved from {ends[0]} to {ends[1]}", ends == ["11 cm short of the goal line", "21 cm past the goal line"])
     page.click("#moment")
     page.evaluate("document.activeElement.blur()")
     page.keyboard.press("ArrowRight")
-    wait(page, "!video.seeking && slip.value === '0'")
+    wait(page, "!video.seeking && slip.value === '0' && goal.textContent.includes(' to ')")
     looks = []
     for view in ("goal", "above", "pylon"):
         page.click(f"[data-view={view}]")

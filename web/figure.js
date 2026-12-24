@@ -54,12 +54,34 @@ function bones(j, left) {
 }
 
 /** The same shape with its facets smoothed over. */
-function round(geometry) {
+function round(geometry, finer = 0) {
   const g = geometry.clone();
   for (const k of Object.keys(g.attributes)) if (k !== 'position') g.deleteAttribute(k);
-  const smooth = mergeVertices(g, 1e-3);
+  let smooth = mergeVertices(g, 1e-3);
   smooth.computeVertexNormals();
+  for (; finer > 0; finer--) smooth = bulge(smooth);
   return smooth;
+}
+
+/** Cuts every triangle in four and moves the new corners out to where the curved surface would be. */
+function bulge(g) {
+  const p = [...g.attributes.position.array], n = g.attributes.normal.array, old = g.index.array, made = new Map(), faces = [];
+  const mid = (a, b) => {
+    const key = a < b ? `${a},${b}` : `${b},${a}`;
+    if (!made.has(key)) {
+      const m = [0, 1, 2].map((i) => (p[3 * a + i] + p[3 * b + i]) / 2), off = (c) => [0, 1, 2].reduce((s, i) => s + (m[i] - p[3 * c + i]) * n[3 * c + i], 0), [u, v] = [off(a), off(b)];
+      made.set(key, p.length / 3);
+      p.push(...m.map((x, i) => x - (u * n[3 * a + i] + v * n[3 * b + i]) / 2 * 0.75));
+    }
+    return made.get(key);
+  };
+  for (let i = 0; i < old.length; i += 3) {
+    const [a, b, c] = old.slice(i, i + 3), [d, e, f] = [mid(a, b), mid(b, c), mid(c, a)];
+    faces.push(a, d, f, d, b, e, f, e, c, d, e, f);
+  }
+  const out = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(p, 3)).setIndex(faces);
+  out.computeVertexNormals();
+  return out;
 }
 
 /** The body model is barefoot. This swaps each foot for a shoe drawn round its outline, moved by the same bone. */
@@ -91,10 +113,10 @@ export function shod(body) {
 /** A player's number, white on black. */
 function digits(text = '27') {
   const c = document.createElement('canvas');
-  c.width = c.height = 256;
+  c.width = c.height = 512;
   const g = c.getContext('2d');
-  g.fillRect(0, 0, 256, 256); g.fillStyle = '#fff'; g.font = 'bold 250px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(text, 128, 140, 250);
+  g.fillRect(0, 0, 512, 512); g.fillStyle = g.strokeStyle = '#fff'; g.font = 'bold 600px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.lineWidth = 22;
+  [...text].forEach((d, i, all) => { const x = 256 + (i - (all.length - 1) / 2) * 244; g.fillText(d, x, 474, 200); g.strokeText(d, x, 474, 200); });               // heavy and square, like the numbers on a jersey
   const map = new THREE.CanvasTexture(c);
   map.generateMipmaps = false; map.minFilter = THREE.LinearFilter;      // the number is cut off sharply at its frame, which would smear smaller copies
   return map;
@@ -150,7 +172,9 @@ export class Figure {
       if (!o.isMesh) return;
       const dark = o.material.color.getHSL({}).l < 0.05;
       o.material = new THREE.MeshStandardMaterial({ color: dark ? '#161616' : colors.helmet, roughness: 0.35, transparent: true });
-      o.geometry = round(o.geometry);
+      o.geometry = round(o.geometry, dark ? 0 : 2);
+      o.geometry.computeBoundingBox();
+      if (colors.helmetStripe && o.geometry.boundingBox.max.x < 0.1) o.material.color.set(colors.helmetStripe);      // the band over the top
       o.castShadow = o.receiveShadow = true;
       this.helmetMaterials.push(o.material);
     });
@@ -163,7 +187,7 @@ export class Figure {
       this.helmetMaterials.push(m);
       this.helmet.add(crown, brim);
     }
-    shell.scale.setScalar(0.275);
+    shell.scale.setScalar(0.24);
     shell.position.set(0, 0.845, 0.062);
     this.helmet.add(shell);
     this.helmet.matrixAutoUpdate = false;
@@ -199,8 +223,8 @@ export class Figure {
         `#include <color_fragment>
         ${hem}
         ${digits ? `{                               // the number, printed through the resting body from the front and from the back
-          vec2 q = vec2((vCloth.z > 0.0 ? 1.0 : -1.0) * vCloth.x, vCloth.y - 0.36) / vec2(0.30, 0.26) + 0.5;
-          if (min(q.x, q.y) > 0.0 && max(q.x, q.y) < 1.0) { diffuseColor.rgb = mix(diffuseColor.rgb, inkColor, texture2D(digits, q).r); }
+          vec2 q = vec2((vCloth.z > 0.0 ? 1.0 : -1.0) * vCloth.x, vCloth.y - 0.39) / vec2(0.27, 0.25) + 0.5;
+          if (min(q.x, q.y) > 0.0 && max(q.x, q.y) < 1.0) { diffuseColor.rgb = mix(diffuseColor.rgb, inkColor, smoothstep(0.25, 0.75, texture2D(digits, q).r)); }
         }` : ''}
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.31, 0.32), 0.85 * vGuess);`);
     };

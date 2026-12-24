@@ -23,17 +23,7 @@
 .top > * { pointer-events: auto; }
 .wait { max-width: none; background: var(--stage); }
 
-/* the two distances: a band for the range, on a scale of a meter either side of the line */
 .view { position: relative; }
-.read { margin: 0; display: grid; gap: .7rem; }
-.read > div { display: grid; }
-.read dt { color: var(--soft); font-size: 1rem; }
-.read dd { margin: 0; font-size: 1.625rem; font-weight: 700; line-height: 1.3; }
-.gauge { position: relative; height: .5rem; margin-top: .3rem !important; background: rgb(255 255 255 / .16); }
-.gauge::after { content: ""; position: absolute; left: calc(50% - 1px); top: -.2rem; bottom: -.2rem; width: 2px; background: #fff; }
-.gauge i { position: absolute; inset-block: 0; background: var(--bright); }
-.read #unseen dd { font-weight: 400; font-size: .875rem; line-height: 1.35; }
-.none dd:not(.gauge) { color: var(--soft); font-weight: 400; }
 
 .controls { border: 0; padding-block: .5rem 0; gap: .5rem 1rem; align-items: start; }
 .controls .time { display: none; } /* the clip is two seconds long */
@@ -49,9 +39,6 @@
 .steps img { aspect-ratio: 16 / 10; }
 
 @media (max-width: 48rem) {
-  .read { grid-template-columns: 1fr 1fr; gap: .5rem 1.25rem; }
-  .read dd { font-size: 1.25rem; }
-  #unseen { grid-column: 1 / -1; }
   #track { flex-basis: 100%; order: -1; }
   .top .btn, .top .tabs button { padding: 0 .7rem; font-size: .875rem; }
 }
@@ -72,8 +59,6 @@
 .answer .tabs { justify-self: start; }
 .answer input { width: 100%; }
 .answer .verdict { font-size: 2.25rem; line-height: 1.1; font-weight: 780; }
-.spot b { font-size: 1.3125rem; color: var(--ink); }
-.spot, #why { color: var(--soft); line-height: 1.45; }
 @media (max-width: 64rem) {
   #demo { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   .side, .controls, .about { grid-column: 1; grid-row: auto; }
@@ -83,3 +68,8 @@
   .view { position: sticky; top: 4.75rem; z-index: 5; }
   .stage { height: 42svh; }
 }
+#read { color: var(--soft); line-height: 1.45; }
+#read label, #goal { color: var(--ink); }
+#goal { font-size: 1.625rem; font-weight: 700; line-height: 1.2; }
+#why { color: var(--soft); line-height: 1.45; }
+#verdict:focus { outline: 0; }

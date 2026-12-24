@@ -30,8 +30,8 @@ export function widen(points, [xx, xy, yy], out) {
 
 /** An upright sheet of light on the front edge of the goal line, from the pylon into the field. */
 export function buildSheet(side) {
-  const g = new THREE.PlaneGeometry(3.6, 0.9).rotateY(Math.PI / 2).translate(0, 0.45 + FLOOR, -side * 1.71);
-  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array([1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1]), 4));
+  const g = new THREE.PlaneGeometry(2.4, 0.9, 12, 1).rotateY(Math.PI / 2).translate(0, 0.45 + FLOOR, -side * 1.11), at = g.attributes.position;
+  g.setAttribute('color', new THREE.Float32BufferAttribute([...Array(at.count).keys()].flatMap((i) => [1, 1, 1, at.getY(i) > 0.5 ? 0 : Math.min(1, (1.2 - Math.abs(at.getZ(i) + side * 1.11)) / 0.6 + 0.001)]), 4));
   const sheet = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
   sheet.lit = (past) => { sheet.material.color.set(past ? '#ffd23e' : '#ffffff'); sheet.material.opacity = past ? 0.4 : 0.25; };
   sheet.lit(false);

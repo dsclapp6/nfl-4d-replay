@@ -271,6 +271,8 @@ The same reviewer found that the 3D pylon fell toward the field while the real o
 
 The page now asks for your call first. After the wipe it goes to the goal line, where no camera stood, and a slider moves the ball through the other places it could have been.
 
+A second reviewer said the best moment glitched: half the film snapped back just as the camera took off. The page had been jumping to the deciding moment and resetting the wipe in the same instant. Now the play runs on in slow motion while the camera flies, so you see the pylon go over on the way. The goal-line view also moved to the inside of the field, because from outside the falling pylon hid the ball. The runner's helmet was too big and his number too thin, which only showed up close, so both were redrawn to match the film.
+
 ### Was it a touchdown? (still open)
 
 Half of the question has an answer. The ball reached the pylon before anything touched down out of bounds in every rebuild, by about a tenth of a second. The free hand was still in the air.
